@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { Sky } from 'three/examples/jsm/objects/Sky.js';
 import {
   BiomeType,
   CameraMode,
@@ -37,6 +38,8 @@ export class TerrainSandboxEngine {
   private camera: THREE.PerspectiveCamera;
 
   private sunLight: THREE.DirectionalLight;
+  private sunOffset = new THREE.Vector3(60, 32, -45);
+  private sky!: Sky;
   private hemiLight: THREE.HemisphereLight;
   private rimLight: THREE.DirectionalLight;
 
@@ -45,7 +48,10 @@ export class TerrainSandboxEngine {
   private terrainNoiseValues!: Float32Array;
   private currentPaintedBiomeKey = '';
   private currentAppliedStyle: RenderStyle | null = null;
-  private terrainBumpTex!: THREE.CanvasTexture;
+  private terrainAlbedoTex!: THREE.CanvasTexture;
+  private terrainNormalTex!: THREE.CanvasTexture;
+  private terrainRoughTex!: THREE.CanvasTexture;
+  private contactShadowMesh!: THREE.Mesh;
   private particleTex!: THREE.CanvasTexture;
   private waterMesh!: THREE.Mesh;
   private waterMat!: THREE.MeshStandardMaterial;
@@ -162,15 +168,22 @@ export class TerrainSandboxEngine {
     this.sunLight.castShadow = true;
     const shadowRes = this.isMobile ? 1024 : 2048;
     this.sunLight.shadow.mapSize.set(shadowRes, shadowRes);
-    this.sunLight.shadow.camera.near = 5;
-    this.sunLight.shadow.camera.far = 220;
-    const d = 95;
+    this.sunLight.shadow.camera.near = 2;
+    this.sunLight.shadow.camera.far = 160;
+    const d = 25;
     this.sunLight.shadow.camera.left = -d;
     this.sunLight.shadow.camera.right = d;
     this.sunLight.shadow.camera.top = d;
     this.sunLight.shadow.camera.bottom = -d;
-    this.sunLight.shadow.bias = -0.0005;
+    this.sunLight.shadow.bias = -0.0004;
+    this.sunLight.shadow.normalBias = 0.03;
     this.scene.add(this.sunLight);
+    this.scene.add(this.sunLight.target);
+
+    // Atmospheric Sky Shader
+    this.sky = new Sky();
+    this.sky.scale.setScalar(900);
+    this.scene.add(this.sky);
 
     this.rimLight = new THREE.DirectionalLight(0xffedd5, 1.1);
     this.rimLight.position.set(-40, 18, 50);
@@ -267,31 +280,92 @@ export class TerrainSandboxEngine {
     geo.setAttribute('color', new THREE.BufferAttribute(initialColors, 3));
     geo.computeVertexNormals();
 
-    // Procedural bump/normal texture for surface cracks & bumps
-    const bCanvas = document.createElement('canvas');
-    bCanvas.width = 128;
-    bCanvas.height = 128;
-    const bCtx = bCanvas.getContext('2d')!;
-    const img = bCtx.createImageData(128, 128);
-    for (let i = 0; i < img.data.length; i += 4) {
-      const v = 100 + Math.floor(Math.random() * 110);
-      img.data[i] = v;
-      img.data[i + 1] = v;
-      img.data[i + 2] = v;
-      img.data[i + 3] = 255;
+    // 1024x1024 Procedural PBR Terrain Textures (map, normalMap, roughnessMap)
+    const texSize = 1024;
+    const albedoCanvas = document.createElement('canvas');
+    const normalCanvas = document.createElement('canvas');
+    const roughCanvas = document.createElement('canvas');
+    albedoCanvas.width = normalCanvas.width = roughCanvas.width = texSize;
+    albedoCanvas.height = normalCanvas.height = roughCanvas.height = texSize;
+
+    const aCtx = albedoCanvas.getContext('2d')!;
+    const nCtx = normalCanvas.getContext('2d')!;
+    const rCtx = roughCanvas.getContext('2d')!;
+    const aImg = aCtx.createImageData(texSize, texSize);
+    const nImg = nCtx.createImageData(texSize, texSize);
+    const rImg = rCtx.createImageData(texSize, texSize);
+
+    const hField = new Float32Array(texSize * texSize);
+    for (let y = 0; y < texSize; y++) {
+      for (let x = 0; x < texSize; x++) {
+        const idx = y * texSize + x;
+        const grain =
+          Math.sin(x * 0.19) * Math.cos(y * 0.19) * 0.35 +
+          Math.sin(x * 0.53 + y * 0.41) * 0.25 +
+          (Math.random() - 0.5) * 0.4;
+        hField[idx] = grain;
+
+        const baseShade = 212 + Math.round(grain * 38);
+        const p = idx * 4;
+        aImg.data[p] = THREE.MathUtils.clamp(baseShade, 145, 255);
+        aImg.data[p + 1] = THREE.MathUtils.clamp(baseShade - 3, 142, 255);
+        aImg.data[p + 2] = THREE.MathUtils.clamp(baseShade - 7, 138, 255);
+        aImg.data[p + 3] = 255;
+
+        const roughVal = THREE.MathUtils.clamp(165 + Math.round(grain * 65), 75, 245);
+        rImg.data[p] = roughVal;
+        rImg.data[p + 1] = roughVal;
+        rImg.data[p + 2] = roughVal;
+        rImg.data[p + 3] = 255;
+      }
     }
-    bCtx.putImageData(img, 0, 0);
-    this.terrainBumpTex = new THREE.CanvasTexture(bCanvas);
-    this.terrainBumpTex.wrapS = THREE.RepeatWrapping;
-    this.terrainBumpTex.wrapT = THREE.RepeatWrapping;
-    this.terrainBumpTex.repeat.set(28, 28);
+
+    for (let y = 0; y < texSize; y++) {
+      for (let x = 0; x < texSize; x++) {
+        const idx = y * texSize + x;
+        const xm = (x - 1 + texSize) % texSize;
+        const xp = (x + 1) % texSize;
+        const ym = (y - 1 + texSize) % texSize;
+        const yp = (y + 1) % texSize;
+        const dx = (hField[y * texSize + xp] - hField[y * texSize + xm]) * 2.2;
+        const dy = (hField[yp * texSize + x] - hField[ym * texSize + x]) * 2.2;
+        const nz = 1.0;
+        const len = Math.sqrt(dx * dx + dy * dy + nz * nz);
+        const p = idx * 4;
+        nImg.data[p] = Math.round(((-dx / len) * 0.5 + 0.5) * 255);
+        nImg.data[p + 1] = Math.round(((-dy / len) * 0.5 + 0.5) * 255);
+        nImg.data[p + 2] = Math.round(((nz / len) * 0.5 + 0.5) * 255);
+        nImg.data[p + 3] = 255;
+      }
+    }
+
+    aCtx.putImageData(aImg, 0, 0);
+    nCtx.putImageData(nImg, 0, 0);
+    rCtx.putImageData(rImg, 0, 0);
+
+    const maxAniso = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
+    const setupTex = (canvas: HTMLCanvasElement, isColor: boolean) => {
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(24, 24);
+      tex.anisotropy = maxAniso;
+      if (isColor) tex.colorSpace = THREE.SRGBColorSpace;
+      return tex;
+    };
+
+    this.terrainAlbedoTex = setupTex(albedoCanvas, true);
+    this.terrainNormalTex = setupTex(normalCanvas, false);
+    this.terrainRoughTex = setupTex(roughCanvas, false);
 
     this.terrainMat = new THREE.MeshStandardMaterial({
       vertexColors: true,
-      roughness: 0.72,
-      metalness: 0.08,
-      bumpMap: this.terrainBumpTex,
-      bumpScale: 0.35,
+      map: this.terrainAlbedoTex,
+      normalMap: this.terrainNormalTex,
+      normalScale: new THREE.Vector2(0.85, 0.85),
+      roughnessMap: this.terrainRoughTex,
+      roughness: 0.78,
+      metalness: 0.06,
     });
 
     this.terrainMesh = new THREE.Mesh(geo, this.terrainMat);
@@ -421,6 +495,31 @@ export class TerrainSandboxEngine {
       }
     }
     this.scene.add(this.treesGroup);
+
+    // Distant low-poly mountain & canyon perimeter ring so the horizon never ends in a void
+    const mtnMat = new THREE.MeshStandardMaterial({
+      color: 0x334155,
+      roughness: 0.92,
+      flatShading: true,
+    });
+    const canyonMat = new THREE.MeshStandardMaterial({
+      color: 0x7c4a2d,
+      roughness: 0.9,
+      flatShading: true,
+    });
+    for (let i = 0; i < 36; i++) {
+      const a = (i / 36) * Math.PI * 2;
+      const dist = 148 + (i % 3) * 14;
+      const h = 24 + (i % 5) * 9;
+      const r = 22 + (i % 4) * 7;
+      const peak = new THREE.Mesh(
+        new THREE.ConeGeometry(r, h, 5 + (i % 2)),
+        i % 3 === 1 ? canyonMat : mtnMat
+      );
+      peak.position.set(Math.cos(a) * dist, h * 0.42 - 2, Math.sin(a) * dist);
+      peak.rotation.y = a + i;
+      this.scene.add(peak);
+    }
   }
 
   private buildGodRays() {
@@ -556,6 +655,30 @@ export class TerrainSandboxEngine {
 
     this.scene.add(this.vehicle.group);
     this.vehicle.colliderHelper.visible = this.config.debug.showColliders;
+
+    // Grounded contact shadow decal directly beneath the chassis
+    const csCanvas = document.createElement('canvas');
+    csCanvas.width = 128;
+    csCanvas.height = 128;
+    const csCtx = csCanvas.getContext('2d')!;
+    const csGrad = csCtx.createRadialGradient(64, 64, 8, 64, 64, 60);
+    csGrad.addColorStop(0, 'rgba(0,0,0,0.68)');
+    csGrad.addColorStop(0.6, 'rgba(0,0,0,0.28)');
+    csGrad.addColorStop(1, 'rgba(0,0,0,0)');
+    csCtx.fillStyle = csGrad;
+    csCtx.fillRect(0, 0, 128, 128);
+    const csTex = new THREE.CanvasTexture(csCanvas);
+    this.contactShadowMesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(2.7, 4.4),
+      new THREE.MeshBasicMaterial({
+        map: csTex,
+        transparent: true,
+        depthWrite: false,
+      })
+    );
+    this.contactShadowMesh.rotation.x = -Math.PI / 2;
+    this.contactShadowMesh.position.y = 0.06;
+    this.vehicle.group.add(this.contactShadowMesh);
 
     // Attach lightweight additive bloom halos to taillights (zero mobile black-screen risk)
     for (const s of this.bloomSprites) {
@@ -764,14 +887,25 @@ export class TerrainSandboxEngine {
     // 1. Render Style
     this.applyRenderStyle(cfg.renderStyle);
 
-    // 2. Weather & Time of Day
+    // 2. Weather, Time of Day & Atmospheric Sky Shader
     const t = cfg.weather.timeOfDay / 100; // 0 = night, 0.72 = golden hour, 0.5 = noon
-    const sunElev = Math.sin(t * Math.PI) * 55 + 6;
+    const sunElev = Math.sin(t * Math.PI) * 55 + 4;
     const sunAzim = (t - 0.5) * 140;
-    this.sunLight.position.set(sunAzim, sunElev, -55);
+    this.sunOffset.set(sunAzim, sunElev, -55);
 
     const isGolden = t > 0.6 && t < 0.85;
     const isNight = t < 0.2 || t > 0.9;
+
+    const showSky = cfg.renderStyle !== 'synthwave' && cfg.renderStyle !== 'wireframe';
+    this.sky.visible = showSky;
+    if (showSky) {
+      const skyUniforms = this.sky.material.uniforms;
+      skyUniforms['turbidity'].value = isGolden ? 9.5 : isNight ? 2.0 : 4.2;
+      skyUniforms['rayleigh'].value = isGolden ? 3.2 : isNight ? 0.45 : 1.6;
+      skyUniforms['mieCoefficient'].value = isGolden ? 0.008 : 0.004;
+      skyUniforms['mieDirectionalG'].value = isGolden ? 0.84 : 0.76;
+      skyUniforms['sunPosition'].value.copy(this.sunOffset).normalize().multiplyScalar(400);
+    }
 
     if (cfg.renderStyle === 'pbr' || cfg.renderStyle === 'toon' || cfg.renderStyle === 'lowpoly') {
       if (isNight) {
@@ -802,13 +936,14 @@ export class TerrainSandboxEngine {
     this.paintTerrainColors(cfg);
 
     // 2. Normal Mapping
-    this.terrainMat.bumpMap = L.normalMapping ? this.terrainBumpTex : null;
-    this.terrainMat.bumpScale = L.normalMapping ? 0.35 : 0;
+    this.terrainMat.normalMap = L.normalMapping ? this.terrainNormalTex : null;
+    this.terrainMat.normalScale.set(L.normalMapping ? 0.85 : 0, L.normalMapping ? 0.85 : 0);
     this.terrainMat.needsUpdate = true;
 
     // 3. Roughness Map (wetness + HDRI metallic/matte separation)
     const wetness = cfg.weather.rainIntensity / 100;
-    this.terrainMat.roughness = L.roughnessMap ? Math.max(0.18, 0.82 - wetness * 0.6) : 0.92;
+    this.terrainMat.roughnessMap = L.roughnessMap ? this.terrainRoughTex : null;
+    this.terrainMat.roughness = L.roughnessMap ? Math.max(0.22, 0.85 - wetness * 0.55) : 0.92;
     this.scene.environmentIntensity = L.roughnessMap ? 0.6 : 0.08;
 
     // 4. Ambient Occlusion (hemisphere ground contrast)
@@ -1135,6 +1270,11 @@ export class TerrainSandboxEngine {
     const targetLook = pos.clone().add(forward);
     this.vehicle.group.lookAt(targetLook);
 
+    // Tightly follow vehicle with DirectionalLight shadow frustum (-25..+25)
+    this.sunLight.position.copy(pos).add(this.sunOffset);
+    this.sunLight.target.position.copy(pos);
+    this.sunLight.target.updateMatrixWorld();
+
     // Suspension bounce & tire deformation
     const bump = Math.sin(now * 0.018) * 0.045 * (Math.abs(this.speed) / 30);
     this.vehicle.chassis.position.y = bump;
@@ -1215,6 +1355,7 @@ export class TerrainSandboxEngine {
         const prevTone = this.renderer.toneMapping;
         const prevShadow = this.renderer.shadowMap.enabled;
         const prevGod = this.godRayGroup.visible;
+        const prevSky = this.sky.visible;
 
         this.sunLight.intensity = 0;
         this.rimLight.intensity = 0;
@@ -1224,6 +1365,7 @@ export class TerrainSandboxEngine {
         this.renderer.toneMapping = THREE.NoToneMapping;
         this.renderer.shadowMap.enabled = false;
         this.godRayGroup.visible = false;
+        this.sky.visible = false;
 
         this.renderer.setScissor(0, 0, splitX, h);
         this.renderer.render(this.scene, this.camera);
@@ -1236,6 +1378,7 @@ export class TerrainSandboxEngine {
         this.renderer.toneMapping = prevTone;
         this.renderer.shadowMap.enabled = prevShadow;
         this.godRayGroup.visible = prevGod;
+        this.sky.visible = prevSky;
       }
 
       // Right side: Full Active Render Stack

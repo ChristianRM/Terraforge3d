@@ -190,8 +190,8 @@ export class TerrainSandboxEngine {
     this.sunLight.shadow.camera.right = d;
     this.sunLight.shadow.camera.top = d;
     this.sunLight.shadow.camera.bottom = -d;
-    this.sunLight.shadow.bias = -0.0004;
-    this.sunLight.shadow.normalBias = 0.03;
+    this.sunLight.shadow.bias = -0.0005;
+    this.sunLight.shadow.normalBias = 0.04;
     this.scene.add(this.sunLight);
     this.scene.add(this.sunLight.target);
 
@@ -321,23 +321,25 @@ export class TerrainSandboxEngine {
     const rImg = rCtx.createImageData(texSize, texSize);
 
     const hField = new Float32Array(texSize * texSize);
+    const tau = (Math.PI * 2) / texSize;
     for (let y = 0; y < texSize; y++) {
       for (let x = 0; x < texSize; x++) {
         const idx = y * texSize + x;
+        // Seamless periodic frequencies so tile boundaries never show grid seams
         const grain =
-          Math.sin(x * 0.19) * Math.cos(y * 0.19) * 0.35 +
-          Math.sin(x * 0.53 + y * 0.41) * 0.25 +
-          (Math.random() - 0.5) * 0.4;
+          Math.sin(x * tau * 12) * Math.cos(y * tau * 12) * 0.28 +
+          Math.sin(x * tau * 28 + y * tau * 20) * 0.18 +
+          (Math.random() - 0.5) * 0.16;
         hField[idx] = grain;
 
-        const baseShade = 212 + Math.round(grain * 38);
+        const baseShade = 224 + Math.round(grain * 24);
         const p = idx * 4;
-        aImg.data[p] = THREE.MathUtils.clamp(baseShade, 145, 255);
-        aImg.data[p + 1] = THREE.MathUtils.clamp(baseShade - 3, 142, 255);
-        aImg.data[p + 2] = THREE.MathUtils.clamp(baseShade - 7, 138, 255);
+        aImg.data[p] = THREE.MathUtils.clamp(baseShade, 170, 255);
+        aImg.data[p + 1] = THREE.MathUtils.clamp(baseShade - 2, 168, 255);
+        aImg.data[p + 2] = THREE.MathUtils.clamp(baseShade - 5, 164, 255);
         aImg.data[p + 3] = 255;
 
-        const roughVal = THREE.MathUtils.clamp(165 + Math.round(grain * 65), 75, 245);
+        const roughVal = THREE.MathUtils.clamp(175 + Math.round(grain * 45), 95, 240);
         rImg.data[p] = roughVal;
         rImg.data[p + 1] = roughVal;
         rImg.data[p + 2] = roughVal;
@@ -373,7 +375,9 @@ export class TerrainSandboxEngine {
       const tex = new THREE.CanvasTexture(canvas);
       tex.wrapS = THREE.RepeatWrapping;
       tex.wrapT = THREE.RepeatWrapping;
-      tex.repeat.set(24, 24);
+      tex.repeat.set(10, 10);
+      tex.minFilter = THREE.LinearMipmapLinearFilter;
+      tex.magFilter = THREE.LinearFilter;
       tex.anisotropy = maxAniso;
       if (isColor) tex.colorSpace = THREE.SRGBColorSpace;
       return tex;
@@ -394,6 +398,7 @@ export class TerrainSandboxEngine {
     });
 
     this.terrainMesh = new THREE.Mesh(geo, this.terrainMat);
+    this.terrainMesh.castShadow = false;
     this.terrainMesh.receiveShadow = true;
     this.scene.add(this.terrainMesh);
 

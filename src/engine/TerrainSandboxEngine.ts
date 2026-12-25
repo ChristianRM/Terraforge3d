@@ -60,6 +60,7 @@ export class TerrainSandboxEngine {
   private puddleGroup = new THREE.Group();
   private godRayGroup = new THREE.Group();
   private propsGroup = new THREE.Group();
+  private asphaltMarkingsGroup = new THREE.Group();
   private treesGroup = new THREE.Group();
   private pbrTreesGroup = new THREE.Group();
   private pbrTreesLoaded = false;
@@ -500,6 +501,53 @@ export class TerrainSandboxEngine {
       this.puddleGroup.add(puddle);
     }
     this.scene.add(this.puddleGroup);
+
+    // Crisp highway lane markings (dashed yellow center + white shoulders) for Asphalt Highway
+    const centerLineMat = new THREE.MeshBasicMaterial({
+      color: 0xfacc15,
+      transparent: true,
+      opacity: 0.9,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+    });
+    const edgeLineMat = new THREE.MeshBasicMaterial({
+      color: 0xf1f5f9,
+      transparent: true,
+      opacity: 0.78,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+    });
+    const segCount = 96;
+    for (let i = 0; i < segCount; i++) {
+      const a = (i / segCount) * Math.PI * 2;
+      const nextA = ((i + 0.55) / segCount) * Math.PI * 2;
+      const p1 = this.getTrackPoint(a, 0);
+      const p2 = this.getTrackPoint(nextA, 0);
+      const len = p1.distanceTo(p2);
+
+      // Dashed yellow center line
+      if (i % 2 === 0) {
+        const dash = new THREE.Mesh(new THREE.PlaneGeometry(0.24, len), centerLineMat);
+        dash.position.set((p1.x + p2.x) * 0.5, (p1.y + p2.y) * 0.5 + 0.06, (p1.z + p2.z) * 0.5);
+        dash.lookAt(p2.x, p2.y + 0.06, p2.z);
+        dash.rotateX(-Math.PI / 2);
+        this.asphaltMarkingsGroup.add(dash);
+      }
+
+      // Continuous white edge lines on both sides of the asphalt lane
+      for (const side of [-5.4, 5.4]) {
+        const e1 = this.getTrackPoint(a, side);
+        const e2 = this.getTrackPoint(((i + 1) / segCount) * Math.PI * 2, side);
+        const eLen = e1.distanceTo(e2);
+        const edge = new THREE.Mesh(new THREE.PlaneGeometry(0.18, eLen), edgeLineMat);
+        edge.position.set((e1.x + e2.x) * 0.5, (e1.y + e2.y) * 0.5 + 0.06, (e1.z + e2.z) * 0.5);
+        edge.lookAt(e2.x, e2.y + 0.06, e2.z);
+        edge.rotateX(-Math.PI / 2);
+        this.asphaltMarkingsGroup.add(edge);
+      }
+    }
+    this.asphaltMarkingsGroup.visible = false;
+    this.scene.add(this.asphaltMarkingsGroup);
   }
 
   private createCraggyRockGeometry(radius: number, seed: number, isDesert: boolean): THREE.BufferGeometry {
@@ -1315,7 +1363,7 @@ export class TerrainSandboxEngine {
       if (b === 'mud') {
         c.setHex(onRoad ? 0x4b382a : 0x2f4528);
       } else if (b === 'asphalt') {
-        c.setHex(onRoad ? 0x262930 : 0x3b4d2b);
+        c.setHex(onRoad ? 0x15181e : 0x2b3a22);
       } else if (b === 'desert') {
         c.setHex(onRoad ? 0xb47b44 : 0xd49b57);
       } else {
@@ -1387,6 +1435,22 @@ export class TerrainSandboxEngine {
 
     // 2b. Apply 11 Deconstruct Render Layers
     const L = cfg.layers;
+
+    // Show highway lane markings in Asphalt Highway (or in Asphalt quadrant during Auto-Transition)
+    this.asphaltMarkingsGroup.visible =
+      cfg.biome === 'asphalt' || cfg.autoTransition;
+    if (this.asphaltMarkingsGroup.visible) {
+      for (const child of this.asphaltMarkingsGroup.children) {
+        if (cfg.autoTransition) {
+          const ang =
+            ((Math.atan2(child.position.z, child.position.x) % (Math.PI * 2)) + Math.PI * 2) %
+            (Math.PI * 2);
+          child.visible = ang >= Math.PI * 0.5 && ang < Math.PI;
+        } else {
+          child.visible = true;
+        }
+      }
+    }
 
     // 1. Procedural Noise & In-Place Biome Terrain Painting (never teleports the car)
     this.paintTerrainColors(cfg);

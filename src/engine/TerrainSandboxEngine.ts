@@ -59,7 +59,10 @@ export class TerrainSandboxEngine {
   private activeFog: THREE.FogExp2;
   private puddleGroup = new THREE.Group();
   private godRayGroup = new THREE.Group();
+  private propsGroup = new THREE.Group();
   private treesGroup = new THREE.Group();
+  private tempPropMaterials: THREE.Material[] = [];
+  private tempPropEdges: THREE.LineSegments[] = [];
   private colliderHelpers: THREE.Box3Helper[] = [];
 
   private vehicle!: BuiltVehicle;
@@ -639,7 +642,7 @@ export class TerrainSandboxEngine {
         rock.rotation.y = i * 0.9;
         rock.castShadow = true;
         rock.receiveShadow = true;
-        this.scene.add(rock);
+        this.propsGroup.add(rock);
       }
 
       // Craggy river rocks near ford
@@ -652,10 +655,10 @@ export class TerrainSandboxEngine {
         riverRock.scale.set(1.3, 0.72, 1.1);
         riverRock.position.set(rPt.x, rPt.y + 0.12, rPt.z);
         riverRock.castShadow = true;
-        this.scene.add(riverRock);
+        this.propsGroup.add(riverRock);
       }
     }
-    this.scene.add(this.treesGroup);
+    this.propsGroup.add(this.treesGroup);
 
     // Roadside speed & scale props: wooden guardrails, rally flags, mile markers
     for (let i = 0; i < 48; i++) {
@@ -670,7 +673,7 @@ export class TerrainSandboxEngine {
         const post = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.95, 0.18), postMat);
         post.position.set(p1.x, p1.y + 0.45, p1.z);
         post.castShadow = true;
-        this.scene.add(post);
+        this.propsGroup.add(post);
 
         const segVec = new THREE.Vector3().subVectors(p2, p1);
         const len = segVec.length();
@@ -679,7 +682,7 @@ export class TerrainSandboxEngine {
         rail.position.y += 0.68;
         rail.lookAt(p2.x, p2.y + 0.68, p2.z);
         rail.castShadow = true;
-        this.scene.add(rail);
+        this.propsGroup.add(rail);
       }
 
       // Rally flags & mile markers every few segments
@@ -688,7 +691,7 @@ export class TerrainSandboxEngine {
         const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, 3.2, 6), postMat);
         pole.position.set(fPt.x, fPt.y + 1.6, fPt.z);
         pole.castShadow = true;
-        this.scene.add(pole);
+        this.propsGroup.add(pole);
 
         const banner = new THREE.Mesh(
           new THREE.PlaneGeometry(0.95, 0.55),
@@ -696,7 +699,7 @@ export class TerrainSandboxEngine {
         );
         banner.position.set(fPt.x, fPt.y + 2.85, fPt.z);
         banner.rotation.y = -a + Math.PI / 2;
-        this.scene.add(banner);
+        this.propsGroup.add(banner);
       }
     }
 
@@ -722,8 +725,16 @@ export class TerrainSandboxEngine {
       );
       peak.position.set(Math.cos(a) * dist, h * 0.42 - 2, Math.sin(a) * dist);
       peak.rotation.y = a + i;
-      this.scene.add(peak);
+      this.propsGroup.add(peak);
     }
+
+    this.propsGroup.traverse((obj) => {
+      if ((obj as THREE.Mesh).isMesh) {
+        const mesh = obj as THREE.Mesh;
+        mesh.userData.originalMaterial = mesh.material;
+      }
+    });
+    this.scene.add(this.propsGroup);
   }
 
   private buildGodRays() {
@@ -975,6 +986,102 @@ export class TerrainSandboxEngine {
       mat.dispose();
     }
     this.tempVehicleMaterials = [];
+  }
+
+  private cleanupPropTempResources() {
+    for (const edge of this.tempPropEdges) {
+      edge.parent?.remove(edge);
+      edge.geometry.dispose();
+      (edge.material as THREE.Material).dispose();
+    }
+    this.tempPropEdges = [];
+    for (const mat of this.tempPropMaterials) {
+      mat.dispose();
+    }
+    this.tempPropMaterials = [];
+  }
+
+  private applyPropsStyle(style: RenderStyle) {
+    this.cleanupPropTempResources();
+
+    const wireMat =
+      style === 'wireframe'
+        ? new THREE.MeshBasicMaterial({ color: 0x38bdf8, wireframe: true })
+        : null;
+    const synthMat =
+      style === 'synthwave'
+        ? new THREE.MeshStandardMaterial({
+            color: 0x0d0d1a,
+            roughness: 0.88,
+            metalness: 0.15,
+            emissive: 0x1e0536,
+            emissiveIntensity: 0.3,
+          })
+        : null;
+    const synthEdgePink =
+      style === 'synthwave' ? new THREE.LineBasicMaterial({ color: 0xf43f5e }) : null;
+    const synthEdgeCyan =
+      style === 'synthwave' ? new THREE.LineBasicMaterial({ color: 0x22d3ee }) : null;
+
+    if (wireMat) this.tempPropMaterials.push(wireMat);
+    if (synthMat) this.tempPropMaterials.push(synthMat);
+    if (synthEdgePink) this.tempPropMaterials.push(synthEdgePink);
+    if (synthEdgeCyan) this.tempPropMaterials.push(synthEdgeCyan);
+
+    const toonCache = new Map<THREE.Material, THREE.MeshToonMaterial>();
+    const psxCache = new Map<THREE.Material, THREE.MeshStandardMaterial>();
+    let idx = 0;
+
+    this.propsGroup.traverse((obj) => {
+      if (!(obj as THREE.Mesh).isMesh) return;
+      const mesh = obj as THREE.Mesh;
+      const orig = mesh.userData.originalMaterial as THREE.MeshStandardMaterial | undefined;
+      if (!orig) return;
+
+      if (style === 'pbr' || style === 'lowpoly') {
+        mesh.material = orig;
+      } else if (style === 'wireframe' && wireMat) {
+        mesh.material = wireMat;
+      } else if (style === 'synthwave' && synthMat) {
+        mesh.material = synthMat;
+        if (idx % 2 === 0 || mesh.geometry.attributes.position.count < 200) {
+          const edgeGeo = new THREE.EdgesGeometry(mesh.geometry, 25);
+          const edgeMat = (idx % 2 === 0 ? synthEdgePink : synthEdgeCyan)!.clone();
+          const edges = new THREE.LineSegments(edgeGeo, edgeMat);
+          mesh.add(edges);
+          this.tempPropEdges.push(edges);
+        }
+      } else if (style === 'toon') {
+        let tm = toonCache.get(orig);
+        if (!tm) {
+          tm = new THREE.MeshToonMaterial({
+            color: orig.color ? orig.color.clone() : 0xffffff,
+            vertexColors: orig.vertexColors,
+            side: orig.side,
+          });
+          toonCache.set(orig, tm);
+          this.tempPropMaterials.push(tm);
+        }
+        mesh.material = tm;
+      } else if (style === 'psx') {
+        let pm = psxCache.get(orig);
+        if (!pm) {
+          pm = new THREE.MeshStandardMaterial({
+            color: orig.color ? orig.color.clone() : 0xffffff,
+            vertexColors: orig.vertexColors,
+            flatShading: true,
+            roughness: 0.9,
+            side: orig.side,
+          });
+          this.applyPsxShader(pm, true);
+          psxCache.set(orig, pm);
+          this.tempPropMaterials.push(pm);
+        }
+        mesh.material = pm;
+      }
+
+      idx++;
+    });
   }
 
   private applyPsxShader(mat: THREE.Material, enabled: boolean) {
@@ -1361,6 +1468,7 @@ export class TerrainSandboxEngine {
 
     this.terrainMat.needsUpdate = true;
     this.applyVehicleStyle(style);
+    this.applyPropsStyle(style);
   }
 
   private emitParticles(dt: number, pos: THREE.Vector3, forward: THREE.Vector3, biome: BiomeType) {
@@ -1884,6 +1992,7 @@ export class TerrainSandboxEngine {
   public dispose() {
     cancelAnimationFrame(this.animId);
     this.cleanupVehicleTempResources();
+    this.cleanupPropTempResources();
     window.removeEventListener('resize', this.handleResize);
     window.removeEventListener('keydown', this.handleKeyDown);
     window.removeEventListener('keyup', this.handleKeyUp);

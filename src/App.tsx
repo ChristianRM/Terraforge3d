@@ -58,11 +58,30 @@ const INITIAL_TELEMETRY: TelemetryData = {
   trackProgress: 0.08,
 };
 
+function getInitialConfig(): SandboxConfig {
+  try {
+    const hash = window.location.hash;
+    if (hash.startsWith('#cfg=')) {
+      const decoded = JSON.parse(atob(hash.slice(5)));
+      return {
+        ...INITIAL_CONFIG,
+        ...decoded,
+        weather: { ...INITIAL_CONFIG.weather, ...decoded.weather },
+        effects: { ...INITIAL_CONFIG.effects, ...decoded.effects },
+        debug: { ...INITIAL_CONFIG.debug, ...decoded.debug },
+      };
+    }
+  } catch {
+    // Ignore malformed share hash
+  }
+  return INITIAL_CONFIG;
+}
+
 export function App() {
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<TerrainSandboxEngine | null>(null);
 
-  const [config, setConfig] = useState<SandboxConfig>(INITIAL_CONFIG);
+  const [config, setConfig] = useState<SandboxConfig>(() => getInitialConfig());
   const [telemetry, setTelemetry] = useState<TelemetryData>(INITIAL_TELEMETRY);
   const [toast, setToast] = useState<string | null>(null);
   const [exportModal, setExportModal] = useState<string | null>(null);
@@ -74,7 +93,7 @@ export function App() {
     if (!viewportRef.current) return;
     const engine = new TerrainSandboxEngine(
       viewportRef.current,
-      INITIAL_CONFIG,
+      config,
       (data) => setTelemetry(data)
     );
     engineRef.current = engine;
@@ -82,6 +101,7 @@ export function App() {
       engine.dispose();
       engineRef.current = null;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {

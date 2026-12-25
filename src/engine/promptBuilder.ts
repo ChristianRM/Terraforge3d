@@ -177,18 +177,20 @@ export function buildAiPrompt(config: SandboxConfig, lang: 'es' | 'en'): string 
   const idx = lang === 'es' ? 0 : 1;
 
   if (lang === 'es') {
-    return `Crea un prototipo de juego 3D de conducción en WebGL (Three.js + React + TypeScript) con estilo visual ${styleNames[config.renderStyle][idx]}.
-- Escenario: Circuito multi-bioma centrado en ${biomeNames[config.biome][idx]}.
-- Vehículo y Cámara: ${vehicleNames[config.vehicle][idx]} controlado con WASD/flechas y ${camNames[config.cameraMode][idx]}.
-- Atmósfera: ${timeDesc}, lluvia al ${config.weather.rainIntensity}%, niebla al ${config.weather.fogDensity}% y viento al ${config.weather.windSpeed}%.
-- Efectos: ${fxList.length ? fxList.join(', ') : 'iluminación estándar'}.
-- UI: HUD minimalista glassmorphic con velocímetro, selector de biomas/shaders y rendimiento optimizado para desktop y móvil.`;
+    return `Quiero crear un juego 3D en WebGL (Three.js + React + TypeScript) con esta dirección visual exacta:
+- Estilo gráfico: ${styleNames[config.renderStyle][idx]}.
+- Escenario / Bioma principal: ${biomeNames[config.biome][idx]}.
+- Vehículo y Cámara: ${vehicleNames[config.vehicle][idx]} manejado con WASD/flechas y ${camNames[config.cameraMode][idx]}.
+- Atmósfera y Clima: ${timeDesc}, intensidad de lluvia ${config.weather.rainIntensity}%, niebla ${config.weather.fogDensity}% y viento ${config.weather.windSpeed}%.
+- Efectos y Post-procesado: ${fxList.length ? fxList.join(', ') : 'iluminación estándar'}.
+- Interfaz (HUD): HUD minimalista glassmorphic con velocímetro digital y controles adaptados a desktop y móvil.`;
   }
 
-  return `Create a 3D WebGL driving game prototype (Three.js + React + TypeScript) with a ${styleNames[config.renderStyle][idx]} visual style.
-- Environment: Multi-biome loop featuring a ${biomeNames[config.biome][idx]}.
-- Vehicle & Camera: ${vehicleNames[config.vehicle][idx]} driven with WASD/arrows using a ${camNames[config.cameraMode][idx]}.
-- Atmosphere: ${timeDesc}, ${config.weather.rainIntensity}% rain intensity, ${config.weather.fogDensity}% fog density, and ${config.weather.windSpeed}% wind speed.
-- Effects: ${fxList.length ? fxList.join(', ') : 'standard shading'}.
-- UI: Sleek glassmorphic HUD with digital speedometer, live shader/biome toggles, and mobile-responsive controls.`;
+  return `Build a 3D WebGL game (Three.js + React + TypeScript) matching this exact visual direction:
+- Art Style: ${styleNames[config.renderStyle][idx]}.
+- Environment / Biome: ${biomeNames[config.biome][idx]}.
+- Vehicle & Camera: ${vehicleNames[config.vehicle][idx]} with WASD/arrow controls and a ${camNames[config.cameraMode][idx]}.
+- Atmosphere & Weather: ${timeDesc}, ${config.weather.rainIntensity}% rain intensity, ${config.weather.fogDensity}% fog density, and ${config.weather.windSpeed}% wind speed.
+- Effects & Post-Processing: ${fxList.length ? fxList.join(', ') : 'standard shading'}.
+- UI / HUD: Sleek glassmorphic HUD with digital speedometer and responsive desktop/mobile layout.`;
 }

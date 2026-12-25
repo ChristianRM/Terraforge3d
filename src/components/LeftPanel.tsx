@@ -287,22 +287,22 @@ export const LeftPanel: React.FC<LeftPanelProps> = ({
           className="flex items-center justify-center gap-1.5 rounded-lg border border-amber-300/60 bg-gradient-to-r from-amber-500 to-orange-500 px-3 py-2 font-mono-tech text-[10px] font-extrabold text-slate-950 shadow-[0_0_16px_rgba(245,158,11,0.4)] transition hover:brightness-110"
         >
           <Wand2 className="h-3.5 w-3.5" />
-          <span>GENERATE AI PROMPT</span>
+          <span>COPY PROMPT FOR AGENT</span>
         </button>
         <div className="grid grid-cols-2 gap-1.5">
           <button
+            onClick={onCopyUrl}
+            className="flex items-center justify-center gap-1 rounded-lg border border-cyan-400/35 bg-cyan-500/15 px-2 py-1.5 font-mono-tech text-[9px] font-bold text-cyan-200 transition hover:bg-cyan-500/25"
+          >
+            <Copy className="h-3 w-3" />
+            <span>SHARE LINK</span>
+          </button>
+          <button
             onClick={onExportShader}
-            className="flex items-center justify-center gap-1 rounded-lg border border-amber-400/40 bg-amber-500/15 px-2 py-1.5 font-mono-tech text-[9px] font-bold text-amber-200 transition hover:bg-amber-500/25"
+            className="flex items-center justify-center gap-1 rounded-lg border border-white/15 bg-white/5 px-2 py-1.5 font-mono-tech text-[9px] font-semibold text-slate-300 transition hover:bg-white/10"
           >
             <Code2 className="h-3 w-3" />
             <span>GLSL / JSON</span>
-          </button>
-          <button
-            onClick={onCopyUrl}
-            className="flex items-center justify-center gap-1 rounded-lg border border-white/15 bg-white/5 px-2 py-1.5 font-mono-tech text-[9px] font-semibold text-slate-200 transition hover:bg-white/10"
-          >
-            <Copy className="h-3 w-3" />
-            <span>COPY URL</span>
           </button>
         </div>
       </div>

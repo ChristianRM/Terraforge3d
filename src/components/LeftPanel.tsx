@@ -1,7 +1,7 @@
 import React from 'react';
 import { Code2, Copy, Layers, Pause, Play, Shuffle, Sparkles, Wand2 } from 'lucide-react';
 import { BiomeType, PostFilter, RenderLayersConfig, RenderStyle, SandboxConfig } from '../types';
-import { RENDER_LAYER_DEFS, STARTER_PRESETS, createRandomConfig } from '../engine/promptBuilder';
+import { RENDER_LAYER_DEFS, STARTER_PRESETS, createRandomConfig, getActivePresetId } from '../engine/promptBuilder';
 
 interface LeftPanelProps {
   config: SandboxConfig;
@@ -81,22 +81,42 @@ export const LeftPanel: React.FC<LeftPanelProps> = ({
           </button>
         </div>
         <div className="flex flex-wrap gap-1">
-          {STARTER_PRESETS.map((preset) => (
-            <button
-              key={preset.id}
-              onClick={() =>
-                onChange((prev) => ({
-                  ...prev,
-                  ...preset.config,
-                  autoTransition: false,
-                }))
-              }
-              className="flex items-center gap-1 rounded-md border border-white/10 bg-white/5 px-2 py-1 text-[10px] font-medium text-slate-200 transition hover:border-amber-400/40 hover:bg-amber-500/15"
-            >
-              <span>{preset.emoji}</span>
-              <span>{preset.label}</span>
-            </button>
-          ))}
+          {STARTER_PRESETS.map((preset) => {
+            const active = getActivePresetId(config) === preset.id;
+            return (
+              <button
+                key={preset.id}
+                onClick={() =>
+                  onChange((prev) => ({
+                    ...prev,
+                    ...preset.config,
+                    layers: {
+                      proceduralNoise: true,
+                      normalMapping: true,
+                      roughnessMap: true,
+                      ambientOcclusion: true,
+                      softShadows: true,
+                      fresnelRim: true,
+                      planarReflection: true,
+                      waterCaustics: true,
+                      volumetricFog: true,
+                      emissiveBloom: true,
+                      acesToneMapping: true,
+                    },
+                    autoTransition: false,
+                  }))
+                }
+                className={`flex items-center gap-1 rounded-md border px-2 py-1 text-[10px] transition ${
+                  active
+                    ? 'border-emerald-400/60 bg-emerald-500/20 font-semibold text-emerald-200 shadow-[0_0_10px_rgba(16,185,129,0.25)]'
+                    : 'border-white/10 bg-white/5 font-medium text-slate-200 hover:border-amber-400/40 hover:bg-amber-500/15'
+                }`}
+              >
+                <span>{preset.emoji}</span>
+                <span>{preset.label}</span>
+              </button>
+            );
+          })}
         </div>
       </div>
 

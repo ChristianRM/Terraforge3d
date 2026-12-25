@@ -174,6 +174,36 @@ export const STARTER_PRESETS: StarterPreset[] = [
   },
 ];
 
+export function getActivePresetId(config: SandboxConfig): string | null {
+  const allLayersOn = Object.values(config.layers).every(Boolean);
+  if (!allLayersOn) return null;
+
+  for (const preset of STARTER_PRESETS) {
+    const p = preset.config;
+    if (
+      p.renderStyle === config.renderStyle &&
+      p.postFilter === config.postFilter &&
+      p.biome === config.biome &&
+      p.cameraMode === config.cameraMode &&
+      p.vehicle === config.vehicle &&
+      p.weather &&
+      p.weather.timeOfDay === config.weather.timeOfDay &&
+      p.weather.rainIntensity === config.weather.rainIntensity &&
+      p.weather.fogDensity === config.weather.fogDensity &&
+      p.weather.windSpeed === config.weather.windSpeed &&
+      p.effects &&
+      p.effects.mudSplatter === config.effects.mudSplatter &&
+      p.effects.waterPhysics === config.effects.waterPhysics &&
+      p.effects.godRays === config.effects.godRays &&
+      p.effects.tireDeformation === config.effects.tireDeformation &&
+      p.effects.bloom === config.effects.bloom
+    ) {
+      return preset.id;
+    }
+  }
+  return null;
+}
+
 const STYLES: RenderStyle[] = ['pbr', 'toon', 'lowpoly', 'psx', 'synthwave', 'wireframe'];
 const FILTERS: PostFilter[] = ['none', 'cinematic', 'crt', 'noir', 'nightvision', 'thermal'];
 const BIOMES: BiomeType[] = ['mud', 'asphalt', 'desert', 'snow'];

@@ -9,7 +9,7 @@ import {
   SandboxConfig,
   VehicleType,
 } from '../types';
-import { RENDER_LAYER_DEFS, STARTER_PRESETS, createRandomConfig } from '../engine/promptBuilder';
+import { RENDER_LAYER_DEFS, STARTER_PRESETS, createRandomConfig, getActivePresetId } from '../engine/promptBuilder';
 
 export type MobileTab = 'vibes' | 'styles' | 'layers' | 'biomes' | 'camera' | 'car' | 'debug';
 
@@ -140,18 +140,42 @@ export const MobileDock: React.FC<MobileDockProps> = ({
                   <Shuffle className="h-3 w-3" />
                   <span>Surprise Me</span>
                 </button>
-                {STARTER_PRESETS.map((p) => (
-                  <button
-                    key={p.id}
-                    onClick={() =>
-                      onChange((prev) => ({ ...prev, ...p.config, autoTransition: false }))
-                    }
-                    className="flex items-center gap-1 rounded-lg border border-white/12 bg-white/5 px-2.5 py-1.5 text-[11px] font-medium text-slate-200"
-                  >
-                    <span>{p.emoji}</span>
-                    <span>{p.label}</span>
-                  </button>
-                ))}
+                {STARTER_PRESETS.map((p) => {
+                  const active = getActivePresetId(config) === p.id;
+                  return (
+                    <button
+                      key={p.id}
+                      onClick={() =>
+                        onChange((prev) => ({
+                          ...prev,
+                          ...p.config,
+                          layers: {
+                            proceduralNoise: true,
+                            normalMapping: true,
+                            roughnessMap: true,
+                            ambientOcclusion: true,
+                            softShadows: true,
+                            fresnelRim: true,
+                            planarReflection: true,
+                            waterCaustics: true,
+                            volumetricFog: true,
+                            emissiveBloom: true,
+                            acesToneMapping: true,
+                          },
+                          autoTransition: false,
+                        }))
+                      }
+                      className={`flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[11px] transition ${
+                        active
+                          ? 'border-emerald-400 bg-emerald-500/20 font-semibold text-emerald-200 shadow-[0_0_10px_rgba(16,185,129,0.3)]'
+                          : 'border-white/12 bg-white/5 font-medium text-slate-200'
+                      }`}
+                    >
+                      <span>{p.emoji}</span>
+                      <span>{p.label}</span>
+                    </button>
+                  );
+                })}
               </div>
             )}
 

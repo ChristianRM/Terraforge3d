@@ -563,18 +563,26 @@ export class TerrainSandboxEngine {
     const trunkMat = new THREE.MeshStandardMaterial({ color: 0x3f2a1d, roughness: 0.92 });
     const foliageMat = new THREE.MeshStandardMaterial({
       vertexColors: true,
-      roughness: 0.88,
-      flatShading: true,
+      map: this.terrainAlbedoTex,
+      normalMap: this.terrainNormalTex,
+      normalScale: new THREE.Vector2(0.8, 0.8),
+      roughness: 0.82,
+      flatShading: false,
     });
     const snowFoliageMat = new THREE.MeshStandardMaterial({
       color: 0xcbd5e1,
-      roughness: 0.82,
-      flatShading: true,
+      normalMap: this.terrainNormalTex,
+      normalScale: new THREE.Vector2(0.6, 0.6),
+      roughness: 0.78,
+      flatShading: false,
     });
     const cragMat = new THREE.MeshStandardMaterial({
       vertexColors: true,
-      roughness: 0.92,
-      flatShading: true,
+      map: this.terrainAlbedoTex,
+      normalMap: this.terrainNormalTex,
+      normalScale: new THREE.Vector2(1.2, 1.2),
+      roughness: 0.88,
+      flatShading: false,
     });
     const postMat = new THREE.MeshStandardMaterial({ color: 0x6b4c35, roughness: 0.9 });
     const railMat = new THREE.MeshStandardMaterial({ color: 0x8a6446, roughness: 0.88 });
@@ -620,7 +628,14 @@ export class TerrainSandboxEngine {
           bough.castShadow = true;
           tree.add(bough);
         }
-        tree.position.copy(pt);
+        const maxLocalY = Math.max(
+          pt.y,
+          this.getHeightAt(pt.x + 1.4, pt.z),
+          this.getHeightAt(pt.x - 1.4, pt.z),
+          this.getHeightAt(pt.x, pt.z + 1.4),
+          this.getHeightAt(pt.x, pt.z - 1.4)
+        );
+        tree.position.set(pt.x, maxLocalY - 0.1, pt.z);
         tree.rotation.z = ((i % 5) - 2) * 0.025;
         tree.rotation.x = ((i % 3) - 1) * 0.02;
         const scale = 0.85 + (i % 4) * 0.24;
@@ -1029,6 +1044,7 @@ export class TerrainSandboxEngine {
     if (synthEdgeCyan) this.tempPropMaterials.push(synthEdgeCyan);
 
     const toonCache = new Map<THREE.Material, THREE.MeshToonMaterial>();
+    const lowPolyCache = new Map<THREE.Material, THREE.MeshStandardMaterial>();
     const psxCache = new Map<THREE.Material, THREE.MeshStandardMaterial>();
     let idx = 0;
 
@@ -1038,8 +1054,23 @@ export class TerrainSandboxEngine {
       const orig = mesh.userData.originalMaterial as THREE.MeshStandardMaterial | undefined;
       if (!orig) return;
 
-      if (style === 'pbr' || style === 'lowpoly') {
+      if (style === 'pbr') {
         mesh.material = orig;
+      } else if (style === 'lowpoly') {
+        let lp = lowPolyCache.get(orig);
+        if (!lp) {
+          lp = new THREE.MeshStandardMaterial({
+            color: orig.color ? orig.color.clone() : 0xffffff,
+            vertexColors: orig.vertexColors,
+            flatShading: true,
+            roughness: 0.94,
+            metalness: 0.04,
+            side: orig.side,
+          });
+          lowPolyCache.set(orig, lp);
+          this.tempPropMaterials.push(lp);
+        }
+        mesh.material = lp;
       } else if (style === 'wireframe' && wireMat) {
         mesh.material = wireMat;
       } else if (style === 'synthwave' && synthMat) {

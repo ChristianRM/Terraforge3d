@@ -44,7 +44,7 @@ export const LeftPanel: React.FC<LeftPanelProps> = ({
   onCopyUrl,
 }) => {
   const setStyle = (renderStyle: RenderStyle) =>
-    onChange((prev) => ({ ...prev, renderStyle }));
+    onChange((prev) => ({ ...prev, renderStyle, postFilter: 'none' }));
 
   const setBiome = (biome: BiomeType) =>
     onChange((prev) => ({ ...prev, biome, autoTransition: false }));
@@ -90,6 +90,7 @@ export const LeftPanel: React.FC<LeftPanelProps> = ({
                   onChange((prev) => ({
                     ...prev,
                     ...preset.config,
+                    postFilter: preset.config.postFilter ?? 'none',
                     layers: {
                       proceduralNoise: true,
                       normalMapping: true,

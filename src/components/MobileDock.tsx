@@ -149,6 +149,7 @@ export const MobileDock: React.FC<MobileDockProps> = ({
                         onChange((prev) => ({
                           ...prev,
                           ...p.config,
+                          postFilter: p.config.postFilter ?? 'none',
                           layers: {
                             proceduralNoise: true,
                             normalMapping: true,
@@ -188,7 +189,9 @@ export const MobileDock: React.FC<MobileDockProps> = ({
                       <button
                         key={s.id}
                         data-testid={`style-${s.id}`}
-                        onClick={() => onChange((prev) => ({ ...prev, renderStyle: s.id }))}
+                        onClick={() =>
+                          onChange((prev) => ({ ...prev, renderStyle: s.id, postFilter: 'none' }))
+                        }
                         className={`rounded-lg border px-2 py-1.5 text-left text-[11px] font-medium transition ${
                           active
                             ? 'border-amber-400 bg-amber-500/20 text-amber-200 font-semibold'

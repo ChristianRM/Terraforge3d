@@ -430,40 +430,95 @@ export class TerrainSandboxEngine {
     this.scene.add(this.puddleGroup);
   }
 
+  private createCraggyRockGeometry(radius: number, seed: number, isDesert: boolean): THREE.BufferGeometry {
+    const geo = new THREE.IcosahedronGeometry(radius, 1);
+    const pos = geo.attributes.position;
+    const colors = new Float32Array(pos.count * 3);
+    const lowCol = new THREE.Color(isDesert ? 0x5c260e : 0x292524);
+    const highCol = new THREE.Color(isDesert ? 0xc26d38 : 0x78716c);
+    const c = new THREE.Color();
+
+    for (let i = 0; i < pos.count; i++) {
+      const vx = pos.getX(i);
+      const vy = pos.getY(i);
+      const vz = pos.getZ(i);
+      const n =
+        Math.sin(vx * 2.1 + seed) * Math.cos(vz * 2.1 - seed) * 0.28 +
+        Math.sin(vy * 3.3 + seed * 0.7) * 0.14;
+      const factor = 1 + n;
+      pos.setXYZ(i, vx * factor, vy * (0.78 + n * 0.4), vz * factor);
+
+      const t = THREE.MathUtils.clamp((vy / radius) * 0.5 + 0.5 + n * 0.4, 0, 1);
+      c.copy(lowCol).lerp(highCol, t);
+      colors[i * 3] = c.r;
+      colors[i * 3 + 1] = c.g;
+      colors[i * 3 + 2] = c.b;
+    }
+
+    geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    geo.computeVertexNormals();
+    return geo;
+  }
+
   private buildEnvironmentProps() {
-    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x3f2a1d, roughness: 0.9 });
-    const pineMat = new THREE.MeshStandardMaterial({ color: 0x1e3f20, roughness: 0.85 });
-    const snowPineMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.8 });
-    const rockMat = new THREE.MeshStandardMaterial({ color: 0x57534e, roughness: 0.9 });
-    const desertRockMat = new THREE.MeshStandardMaterial({ color: 0x9a3412, roughness: 0.88 });
+    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x3f2a1d, roughness: 0.92 });
+    const pineDarkMat = new THREE.MeshStandardMaterial({ color: 0x152e17, roughness: 0.88, flatShading: true });
+    const pineMidMat = new THREE.MeshStandardMaterial({ color: 0x1e3f20, roughness: 0.85, flatShading: true });
+    const pineTopMat = new THREE.MeshStandardMaterial({ color: 0x2d5a2e, roughness: 0.82, flatShading: true });
+    const snowPineMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.8, flatShading: true });
+    const cragMat = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.92,
+      flatShading: true,
+    });
+    const postMat = new THREE.MeshStandardMaterial({ color: 0x6b4c35, roughness: 0.9 });
+    const railMat = new THREE.MeshStandardMaterial({ color: 0x8a6446, roughness: 0.88 });
+    const flagAmberMat = new THREE.MeshStandardMaterial({
+      color: 0xf59e0b,
+      emissive: 0x78350f,
+      emissiveIntensity: 0.35,
+      side: THREE.DoubleSide,
+    });
+    const flagCyanMat = new THREE.MeshStandardMaterial({
+      color: 0x0ea5e9,
+      emissive: 0x075985,
+      emissiveIntensity: 0.35,
+      side: THREE.DoubleSide,
+    });
 
     for (let i = 0; i < 110; i++) {
       const angle = (i / 110) * Math.PI * 2;
       const side = i % 2 === 0 ? 1 : -1;
-      const offset = side * (12 + (i % 5) * 4.5);
+      const offset = side * (12.5 + (i % 5) * 4.5);
       const pt = this.getTrackPoint(angle, offset);
       const biome = this.getBiomeAtAngle(angle);
 
       if (biome === 'mud' || biome === 'asphalt' || biome === 'snow') {
-        // Pine tree
+        // Organic irregular pine tree
         const tree = new THREE.Group();
-        const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.35, 2.2, 7), trunkMat);
-        trunk.position.y = 1.1;
+        const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.36, 2.4, 7), trunkMat);
+        trunk.position.y = 1.2;
         trunk.castShadow = true;
         tree.add(trunk);
 
-        const foliageMat = biome === 'snow' && i % 3 === 0 ? snowPineMat : pineMat;
-        for (let tier = 0; tier < 3; tier++) {
+        const tierMats = [pineDarkMat, pineMidMat, pineTopMat, pineTopMat];
+        for (let tier = 0; tier < 4; tier++) {
+          const mat =
+            biome === 'snow' && tier >= 2 && i % 2 === 0 ? snowPineMat : tierMats[tier];
           const cone = new THREE.Mesh(
-            new THREE.ConeGeometry(2.0 - tier * 0.45, 3.2 - tier * 0.4, 7),
-            foliageMat
+            new THREE.ConeGeometry(2.15 - tier * 0.42 + (i % 3) * 0.12, 2.8 - tier * 0.32, 6 + (tier % 2)),
+            mat
           );
-          cone.position.y = 2.6 + tier * 1.55;
+          cone.position.y = 2.3 + tier * 1.28;
+          cone.rotation.y = tier * 0.8 + i * 0.3;
+          cone.rotation.z = ((tier % 2 === 0 ? 1 : -1) * 0.04);
           cone.castShadow = true;
           tree.add(cone);
         }
         tree.position.copy(pt);
-        const scale = 0.85 + (i % 4) * 0.25;
+        tree.rotation.z = ((i % 5) - 2) * 0.025;
+        tree.rotation.x = ((i % 3) - 1) * 0.02;
+        const scale = 0.85 + (i % 4) * 0.24;
         tree.scale.setScalar(scale);
         this.treesGroup.add(tree);
 
@@ -472,29 +527,76 @@ export class TerrainSandboxEngine {
         this.scene.add(helper);
         this.colliderHelpers.push(helper);
       } else {
-        // Desert rock formation / mesa
+        // Displaced craggy desert rock formation
         const rock = new THREE.Mesh(
-          new THREE.DodecahedronGeometry(1.6 + (i % 3) * 0.9, 0),
-          desertRockMat
+          this.createCraggyRockGeometry(1.7 + (i % 3) * 0.85, i * 1.7, true),
+          cragMat
         );
-        rock.scale.set(1.2, 1.5, 1.0);
-        rock.position.set(pt.x, pt.y + 1.0, pt.z);
+        rock.scale.set(1.25, 1.35, 1.05);
+        rock.position.set(pt.x, pt.y + 0.9, pt.z);
+        rock.rotation.y = i * 0.9;
         rock.castShadow = true;
         rock.receiveShadow = true;
         this.scene.add(rock);
       }
 
-      // River rocks near ford
+      // Craggy river rocks near ford
       if (biome === 'mud' && i % 3 === 0) {
-        const rPt = this.getTrackPoint(angle, side * 6.5);
-        const riverRock = new THREE.Mesh(new THREE.DodecahedronGeometry(0.75, 1), rockMat);
-        riverRock.scale.set(1.3, 0.7, 1.1);
-        riverRock.position.set(rPt.x, rPt.y + 0.15, rPt.z);
+        const rPt = this.getTrackPoint(angle, side * 6.8);
+        const riverRock = new THREE.Mesh(
+          this.createCraggyRockGeometry(0.85, i * 2.3, false),
+          cragMat
+        );
+        riverRock.scale.set(1.3, 0.72, 1.1);
+        riverRock.position.set(rPt.x, rPt.y + 0.12, rPt.z);
         riverRock.castShadow = true;
         this.scene.add(riverRock);
       }
     }
     this.scene.add(this.treesGroup);
+
+    // Roadside speed & scale props: wooden guardrails, rally flags, mile markers
+    for (let i = 0; i < 48; i++) {
+      const a = (i / 48) * Math.PI * 2;
+      const nextA = ((i + 1) / 48) * Math.PI * 2;
+      const side = i % 2 === 0 ? 1 : -1;
+
+      // Wooden guardrail segments on outer/inner curves
+      if (i % 2 === 0) {
+        const p1 = this.getTrackPoint(a, 7.6);
+        const p2 = this.getTrackPoint(nextA, 7.6);
+        const post = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.95, 0.18), postMat);
+        post.position.set(p1.x, p1.y + 0.45, p1.z);
+        post.castShadow = true;
+        this.scene.add(post);
+
+        const segVec = new THREE.Vector3().subVectors(p2, p1);
+        const len = segVec.length();
+        const rail = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.16, len), railMat);
+        rail.position.copy(p1).addScaledVector(segVec, 0.5);
+        rail.position.y += 0.68;
+        rail.lookAt(p2.x, p2.y + 0.68, p2.z);
+        rail.castShadow = true;
+        this.scene.add(rail);
+      }
+
+      // Rally flags & mile markers every few segments
+      if (i % 4 === 0) {
+        const fPt = this.getTrackPoint(a, side * 7.8);
+        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, 3.2, 6), postMat);
+        pole.position.set(fPt.x, fPt.y + 1.6, fPt.z);
+        pole.castShadow = true;
+        this.scene.add(pole);
+
+        const banner = new THREE.Mesh(
+          new THREE.PlaneGeometry(0.95, 0.55),
+          i % 8 === 0 ? flagAmberMat : flagCyanMat
+        );
+        banner.position.set(fPt.x, fPt.y + 2.85, fPt.z);
+        banner.rotation.y = -a + Math.PI / 2;
+        this.scene.add(banner);
+      }
+    }
 
     // Distant low-poly mountain & canyon perimeter ring so the horizon never ends in a void
     const mtnMat = new THREE.MeshStandardMaterial({
@@ -935,16 +1037,16 @@ export class TerrainSandboxEngine {
     // 1. Procedural Noise & In-Place Biome Terrain Painting (never teleports the car)
     this.paintTerrainColors(cfg);
 
-    // 2. Normal Mapping
+    // 2. Normal Mapping (dramatic relief vs smooth)
     this.terrainMat.normalMap = L.normalMapping ? this.terrainNormalTex : null;
-    this.terrainMat.normalScale.set(L.normalMapping ? 0.85 : 0, L.normalMapping ? 0.85 : 0);
+    this.terrainMat.normalScale.set(L.normalMapping ? 1.8 : 0, L.normalMapping ? 1.8 : 0);
     this.terrainMat.needsUpdate = true;
 
-    // 3. Roughness Map (wetness + HDRI metallic/matte separation)
+    // 3. Roughness Map (high-contrast wet/matte vs flat plastic 0.52)
     const wetness = cfg.weather.rainIntensity / 100;
     this.terrainMat.roughnessMap = L.roughnessMap ? this.terrainRoughTex : null;
-    this.terrainMat.roughness = L.roughnessMap ? Math.max(0.22, 0.85 - wetness * 0.55) : 0.92;
-    this.scene.environmentIntensity = L.roughnessMap ? 0.6 : 0.08;
+    this.terrainMat.roughness = L.roughnessMap ? Math.max(0.18, 0.88 - wetness * 0.6) : 0.52;
+    this.scene.environmentIntensity = L.roughnessMap ? 0.85 : 0.08;
 
     // 4. Ambient Occlusion (hemisphere ground contrast)
     this.hemiLight.intensity = L.ambientOcclusion ? 0.85 : 1.15;
@@ -954,8 +1056,8 @@ export class TerrainSandboxEngine {
     this.renderer.shadowMap.enabled = L.softShadows;
     this.sunLight.castShadow = L.softShadows;
 
-    // 6. Fresnel Rim Light
-    this.rimLight.intensity = L.fresnelRim ? 1.25 : 0;
+    // 6. Fresnel Rim Light (strong silhouette rim highlight)
+    this.rimLight.intensity = L.fresnelRim ? 2.4 : 0;
 
     // 7. Planar Reflection
     this.puddleGroup.visible = L.planarReflection;
@@ -967,7 +1069,7 @@ export class TerrainSandboxEngine {
 
     // 9. Volumetric Fog & God Rays
     this.activeFog.density = L.volumetricFog
-      ? 0.001 + (cfg.weather.fogDensity / 100) * 0.015
+      ? 0.0028 + (cfg.weather.fogDensity / 100) * 0.018
       : 0;
     this.scene.fog = L.volumetricFog && !cfg.debug.normalMapPass ? this.activeFog : null;
     this.godRayGroup.visible = L.volumetricFog && cfg.effects.godRays && !isNight && !cfg.debug.normalMapPass;

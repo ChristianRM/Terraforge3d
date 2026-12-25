@@ -10,8 +10,6 @@ export type BiomeType = 'asphalt' | 'mud' | 'desert' | 'snow';
 
 export type CameraMode = 'chase' | 'drone' | 'isometric' | 'cockpit';
 
-export type VehicleType = 'buggy' | 'suv' | 'muscle' | 'kart';
-
 export type PostFilter =
   | 'none'
   | 'cinematic'
@@ -67,7 +65,6 @@ export interface SandboxConfig {
   effects: EffectsConfig;
   layers: RenderLayersConfig;
   cameraMode: CameraMode;
-  vehicle: VehicleType;
   debug: DebugConfig;
 }
 

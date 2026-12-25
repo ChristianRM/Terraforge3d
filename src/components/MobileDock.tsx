@@ -7,11 +7,10 @@ import {
   RenderLayersConfig,
   RenderStyle,
   SandboxConfig,
-  VehicleType,
 } from '../types';
 import { RENDER_LAYER_DEFS, STARTER_PRESETS, createRandomConfig, getActivePresetId } from '../engine/promptBuilder';
 
-export type MobileTab = 'vibes' | 'styles' | 'layers' | 'biomes' | 'camera' | 'car' | 'debug';
+export type MobileTab = 'vibes' | 'styles' | 'layers' | 'biomes' | 'camera' | 'debug';
 
 interface MobileDockProps {
   config: SandboxConfig;
@@ -26,7 +25,6 @@ const TABS: { id: MobileTab; label: string }[] = [
   { id: 'layers', label: 'Layers' },
   { id: 'biomes', label: 'Biomes' },
   { id: 'camera', label: 'Camera' },
-  { id: 'car', label: 'Car' },
   { id: 'debug', label: 'Debug' },
 ];
 
@@ -60,13 +58,6 @@ const CAMERAS: { id: CameraMode; label: string }[] = [
   { id: 'drone', label: 'Cinematic Drone' },
   { id: 'isometric', label: 'Isometric Arcade' },
   { id: 'cockpit', label: 'Cockpit View' },
-];
-
-const VEHICLES: { id: VehicleType; label: string }[] = [
-  { id: 'buggy', label: '4x4 Trophy Buggy' },
-  { id: 'suv', label: 'Cyber Electric SUV' },
-  { id: 'muscle', label: 'Classic Muscle Car' },
-  { id: 'kart', label: 'Low-Poly Micro Kart' },
 ];
 
 export const MobileDock: React.FC<MobileDockProps> = ({
@@ -312,28 +303,6 @@ export const MobileDock: React.FC<MobileDockProps> = ({
                       }`}
                     >
                       {c.label}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-
-            {activeTab === 'car' && (
-              <div className="grid grid-cols-2 gap-1.5">
-                {VEHICLES.map((v) => {
-                  const active = config.vehicle === v.id;
-                  return (
-                    <button
-                      key={v.id}
-                      data-testid={`vehicle-${v.id}`}
-                      onClick={() => onChange((prev) => ({ ...prev, vehicle: v.id }))}
-                      className={`rounded-lg border px-2 py-1.5 text-left text-[11px] font-medium ${
-                        active
-                          ? 'border-amber-400 bg-amber-500/20 text-amber-200 font-semibold'
-                          : 'border-white/10 bg-white/5 text-slate-300'
-                      }`}
-                    >
-                      {v.label}
                     </button>
                   );
                 })}

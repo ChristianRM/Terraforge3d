@@ -5,7 +5,6 @@ import {
   RenderLayersConfig,
   RenderStyle,
   SandboxConfig,
-  VehicleType,
 } from '../types';
 
 export interface StarterPreset {
@@ -111,7 +110,6 @@ export const STARTER_PRESETS: StarterPreset[] = [
       postFilter: 'none',
       biome: 'mud',
       cameraMode: 'chase',
-      vehicle: 'buggy',
       weather: { timeOfDay: 72, rainIntensity: 45, fogDensity: 28, windSpeed: 40 },
       effects: { mudSplatter: true, waterPhysics: true, godRays: true, tireDeformation: true, bloom: true },
     },
@@ -125,7 +123,6 @@ export const STARTER_PRESETS: StarterPreset[] = [
       postFilter: 'none',
       biome: 'asphalt',
       cameraMode: 'chase',
-      vehicle: 'suv',
       weather: { timeOfDay: 8, rainIntensity: 85, fogDensity: 45, windSpeed: 65 },
       effects: { mudSplatter: false, waterPhysics: true, godRays: false, tireDeformation: true, bloom: true },
     },
@@ -139,7 +136,6 @@ export const STARTER_PRESETS: StarterPreset[] = [
       postFilter: 'crt',
       biome: 'mud',
       cameraMode: 'chase',
-      vehicle: 'buggy',
       weather: { timeOfDay: 55, rainIntensity: 20, fogDensity: 35, windSpeed: 30 },
       effects: { mudSplatter: true, waterPhysics: true, godRays: false, tireDeformation: false, bloom: false },
     },
@@ -153,7 +149,6 @@ export const STARTER_PRESETS: StarterPreset[] = [
       postFilter: 'none',
       biome: 'asphalt',
       cameraMode: 'drone',
-      vehicle: 'muscle',
       weather: { timeOfDay: 50, rainIntensity: 10, fogDensity: 12, windSpeed: 25 },
       effects: { mudSplatter: false, waterPhysics: false, godRays: true, tireDeformation: true, bloom: true },
     },
@@ -167,7 +162,6 @@ export const STARTER_PRESETS: StarterPreset[] = [
       postFilter: 'nightvision',
       biome: 'snow',
       cameraMode: 'isometric',
-      vehicle: 'suv',
       weather: { timeOfDay: 12, rainIntensity: 60, fogDensity: 55, windSpeed: 80 },
       effects: { mudSplatter: false, waterPhysics: false, godRays: false, tireDeformation: true, bloom: true },
     },
@@ -185,7 +179,6 @@ export function getActivePresetId(config: SandboxConfig): string | null {
       p.postFilter === config.postFilter &&
       p.biome === config.biome &&
       p.cameraMode === config.cameraMode &&
-      p.vehicle === config.vehicle &&
       p.weather &&
       p.weather.timeOfDay === config.weather.timeOfDay &&
       p.weather.rainIntensity === config.weather.rainIntensity &&
@@ -208,7 +201,6 @@ const STYLES: RenderStyle[] = ['pbr', 'toon', 'lowpoly', 'psx', 'synthwave', 'wi
 const FILTERS: PostFilter[] = ['none', 'cinematic', 'crt', 'noir', 'nightvision', 'thermal'];
 const BIOMES: BiomeType[] = ['mud', 'asphalt', 'desert', 'snow'];
 const CAMERAS: CameraMode[] = ['chase', 'drone', 'isometric', 'cockpit'];
-const VEHICLES: VehicleType[] = ['buggy', 'suv', 'muscle', 'kart'];
 
 function pick<T>(arr: T[]): T {
   return arr[Math.floor(Math.random() * arr.length)];
@@ -222,7 +214,6 @@ export function createRandomConfig(current: SandboxConfig): SandboxConfig {
     biome: pick(BIOMES),
     autoTransition: false,
     cameraMode: pick(CAMERAS),
-    vehicle: pick(VEHICLES),
     weather: {
       timeOfDay: Math.floor(Math.random() * 100),
       rainIntensity: Math.floor(Math.random() * 90),
@@ -244,7 +235,7 @@ export function buildAiPrompt(config: SandboxConfig, lang: 'es' | 'en'): string 
     pbr: ['fotorrealista PBR', 'photorealistic PBR'],
     toon: ['Toon / Cel-Shaded estilo anime', 'Toon / Cel-Shaded anime style'],
     lowpoly: ['Low-Poly estilizado con sombreado plano', 'stylized Low-Poly with flat shading'],
-    psx: ['retro PSX / 32-bit pixelado', 'retro PSX / 32-bit pixelated'],
+    psx: ['retro PSX / 32-bit con vertex jitter', 'retro PSX / 32-bit with vertex jitter'],
     synthwave: ['Synthwave / Neón con grid brillante', 'Synthwave / Neon with glowing wireframe grid'],
     wireframe: ['Blueprint / Wireframe técnico', 'technical Blueprint / Wireframe'],
   };
@@ -254,13 +245,6 @@ export function buildAiPrompt(config: SandboxConfig, lang: 'es' | 'en'): string 
     asphalt: ['autopista de asfalto húmedo con charcos reflectantes', 'wet asphalt highway with reflective puddles'],
     desert: ['dunas de desierto y formaciones rocosas', 'desert sand dunes and rock formations'],
     snow: ['paso montañoso nevado y carretera helada', 'snowy mountain pass and icy road'],
-  };
-
-  const vehicleNames: Record<VehicleType, [string, string]> = {
-    buggy: ['Buggy Trophy 4x4 con jaula tubular y suspensión independiente', '4x4 Trophy Buggy with exposed roll cage and independent suspension'],
-    suv: ['SUV Eléctrico Cyber con barra LED', 'Cyber Electric SUV with LED lightbar'],
-    muscle: ['Muscle Car clásico con supercargador', 'Classic Muscle Car with hood blower'],
-    kart: ['Micro Kart Low-Poly de carreras', 'Low-Poly racing Micro Kart'],
   };
 
   const camNames: Record<CameraMode, [string, string]> = {
@@ -303,7 +287,7 @@ export function buildAiPrompt(config: SandboxConfig, lang: 'es' | 'en'): string 
 - Estilo base: ${styleNames[config.renderStyle][idx]}.
 - Capas de Render activas (${layerLabels.length}): ${layerLabels.length ? layerLabels.join(', ') : 'ninguna (flat básico)'}.
 - Escenario / Bioma: ${biomeNames[config.biome][idx]}.
-- Vehículo y Cámara: ${vehicleNames[config.vehicle][idx]} con WASD/flechas y ${camNames[config.cameraMode][idx]}.
+- Cámara y Control: ${camNames[config.cameraMode][idx]}, conducción WASD/táctil con Nitro Boost.
 - Atmósfera: ${timeDesc}, lluvia ${config.weather.rainIntensity}%, niebla ${config.weather.fogDensity}%, viento ${config.weather.windSpeed}%.
 - Partículas y Filtros: ${fxList.length ? fxList.join(', ') : 'estándar'}.
 
@@ -314,7 +298,7 @@ Glosario de términos activos: ${glossary || 'Render plano sin capas extra.'}`;
 - Base Style: ${styleNames[config.renderStyle][idx]}.
 - Active Render Layers (${layerLabels.length}): ${layerLabels.length ? layerLabels.join(', ') : 'none (raw flat)'}.
 - Environment / Biome: ${biomeNames[config.biome][idx]}.
-- Vehicle & Camera: ${vehicleNames[config.vehicle][idx]} with WASD/arrows and ${camNames[config.cameraMode][idx]}.
+- Camera & Controls: ${camNames[config.cameraMode][idx]}, WASD/touch steering with Nitro Boost.
 - Atmosphere: ${timeDesc}, ${config.weather.rainIntensity}% rain, ${config.weather.fogDensity}% fog, ${config.weather.windSpeed}% wind.
 - Particles & Filters: ${fxList.length ? fxList.join(', ') : 'standard'}.
 

@@ -17,7 +17,6 @@ declare global {
       style: string;
       layers: SandboxConfig['layers'];
       camera: string;
-      vehicle: string;
       compareWipe: boolean;
       hash: string;
       errors: string[];
@@ -68,7 +67,6 @@ const INITIAL_CONFIG: SandboxConfig = {
     acesToneMapping: true,
   },
   cameraMode: 'chase',
-  vehicle: 'buggy',
   debug: {
     showColliders: false,
     showWireframe: false,
@@ -157,7 +155,6 @@ export function App() {
         style: config.renderStyle,
         layers: config.layers,
         camera: config.cameraMode,
-        vehicle: config.vehicle,
         compareWipe: config.compareWipe,
         hash: nextHash,
         errors: errorsRef.current,

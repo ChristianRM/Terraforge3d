@@ -1,6 +1,6 @@
 import React from 'react';
-import { Camera, Car, Download, Wrench } from 'lucide-react';
-import { CameraMode, SandboxConfig, VehicleType } from '../types';
+import { Camera, Download, Wrench } from 'lucide-react';
+import { CameraMode, SandboxConfig } from '../types';
 
 interface RightPanelProps {
   config: SandboxConfig;
@@ -14,19 +14,9 @@ const CAMERAS: { id: CameraMode; label: string }[] = [
   { id: 'cockpit', label: 'Cockpit View' },
 ];
 
-const VEHICLES: { id: VehicleType; label: string }[] = [
-  { id: 'buggy', label: '4x4 Trophy Buggy' },
-  { id: 'suv', label: 'Cyber Electric SUV' },
-  { id: 'muscle', label: 'Classic Muscle Car' },
-  { id: 'kart', label: 'Low-Poly Micro Kart' },
-];
-
 export const RightPanel: React.FC<RightPanelProps> = ({ config, onChange }) => {
   const setCamera = (cameraMode: CameraMode) =>
     onChange((prev) => ({ ...prev, cameraMode }));
-
-  const setVehicle = (vehicle: VehicleType) =>
-    onChange((prev) => ({ ...prev, vehicle }));
 
   const toggleDebug = (key: keyof SandboxConfig['debug']) =>
     onChange((prev) => ({
@@ -65,45 +55,6 @@ export const RightPanel: React.FC<RightPanelProps> = ({ config, onChange }) => {
                   {active && <span className="h-1.5 w-1.5 rounded-full bg-cyan-400" />}
                 </span>
                 <span>{cam.label}</span>
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      <div className="h-px bg-white/10" />
-
-      {/* VEHICLE SELECT */}
-      <div>
-        <div className="mb-2 flex items-center justify-between">
-          <h2 className="font-mono-tech text-[11px] font-bold tracking-wider text-amber-400 uppercase">
-            Vehicle Select
-          </h2>
-          <Car className="h-3.5 w-3.5 text-amber-400" />
-        </div>
-        <div className="flex flex-col gap-1">
-          {VEHICLES.map((v) => {
-            const active = config.vehicle === v.id;
-            return (
-              <button
-                key={v.id}
-                onClick={() => setVehicle(v.id)}
-                className={`flex items-center gap-2 rounded-lg px-2 py-1 text-left text-xs transition ${
-                  active
-                    ? 'border border-amber-400/50 bg-amber-500/15 font-semibold text-amber-200'
-                    : 'border border-transparent text-slate-300 hover:bg-white/5'
-                }`}
-              >
-                <span
-                  className={`flex h-3.5 w-3.5 items-center justify-center rounded border text-[9px] ${
-                    active
-                      ? 'border-amber-400 bg-amber-400 text-slate-950 font-bold'
-                      : 'border-slate-500 bg-slate-900/60'
-                  }`}
-                >
-                  {active ? '✓' : ''}
-                </span>
-                <span>{v.label}</span>
               </button>
             );
           })}

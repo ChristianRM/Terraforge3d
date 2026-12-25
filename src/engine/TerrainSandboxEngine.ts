@@ -7,10 +7,9 @@ import {
   RenderStyle,
   SandboxConfig,
   TelemetryData,
-  VehicleType,
 } from '../types';
-import { buildVehicle, BuiltVehicle } from './vehicleBuilder';
-import { getCachedGlbModel, scheduleBackgroundModelPreload } from './modelLoader';
+import { buildHeroPlaceholder, BuiltVehicle } from './vehicleBuilder';
+import { loadHeroCarGlb } from './modelLoader';
 
 interface Particle {
   x: number;
@@ -64,7 +63,6 @@ export class TerrainSandboxEngine {
   private colliderHelpers: THREE.Box3Helper[] = [];
 
   private vehicle!: BuiltVehicle;
-  private currentVehicleType: VehicleType = 'buggy';
   private tempVehicleMaterials: THREE.Material[] = [];
   private tempVehicleEdges: THREE.LineSegments[] = [];
 
@@ -212,15 +210,24 @@ export class TerrainSandboxEngine {
     this.buildParticles();
     this.buildDustAndSkids();
     this.buildDebugVectors();
-    this.spawnVehicle(this.config.vehicle);
+    this.spawnHeroVehicle();
 
     this.applyConfig(this.config);
 
-    // Progressive background preload for external .glb models during idle time
-    scheduleBackgroundModelPreload((loadedType) => {
-      if (loadedType === this.currentVehicleType) {
-        this.spawnVehicle(loadedType);
-      }
+    // Load Forza-level hero-car.glb asynchronously and upgrade in place
+    void loadHeroCarGlb().then((hero) => {
+      if (!hero || !this.vehicle) return;
+      this.cleanupVehicleTempResources();
+      this.vehicle.chassis.clear();
+      this.vehicle.chassis.add(hero.root);
+      this.vehicle.wheels = hero.wheels;
+      this.vehicle.steeringPivots = hero.steeringPivots;
+      if (hero.steeringWheel) this.vehicle.steeringWheel = hero.steeringWheel;
+      if (hero.taillights.length > 0) this.vehicle.taillights = hero.taillights;
+
+      this.cacheVehicleMaterials();
+      this.attachVehicleLightsAndFlames();
+      this.applyVehicleStyle(this.config.renderStyle);
     });
 
     window.addEventListener('resize', this.handleResize);
@@ -779,22 +786,7 @@ export class TerrainSandboxEngine {
     this.scene.add(this.debugGroup);
   }
 
-  private spawnVehicle(type: VehicleType) {
-    this.cleanupVehicleTempResources();
-    if (this.vehicle) {
-      this.scene.remove(this.vehicle.group);
-    }
-    this.currentVehicleType = type;
-    this.vehicle = buildVehicle(type);
-    const glb = getCachedGlbModel(type);
-    if (glb) {
-      this.vehicle.chassis.clear();
-      this.vehicle.chassis.add(glb);
-      for (const p of this.vehicle.steeringPivots) p.visible = false;
-      for (const w of this.vehicle.wheels) w.visible = false;
-    }
-
-    // Cache original PBR materials on every mesh (including loaded GLBs)
+  private cacheVehicleMaterials() {
     this.vehicle.group.traverse((obj) => {
       if ((obj as THREE.Mesh).isMesh) {
         const mesh = obj as THREE.Mesh;
@@ -803,35 +795,9 @@ export class TerrainSandboxEngine {
         }
       }
     });
+  }
 
-    this.scene.add(this.vehicle.group);
-    this.vehicle.colliderHelper.visible = this.config.debug.showColliders;
-
-    // Grounded contact shadow decal directly beneath the chassis
-    const csCanvas = document.createElement('canvas');
-    csCanvas.width = 128;
-    csCanvas.height = 128;
-    const csCtx = csCanvas.getContext('2d')!;
-    const csGrad = csCtx.createRadialGradient(64, 64, 8, 64, 64, 60);
-    csGrad.addColorStop(0, 'rgba(0,0,0,0.68)');
-    csGrad.addColorStop(0.6, 'rgba(0,0,0,0.28)');
-    csGrad.addColorStop(1, 'rgba(0,0,0,0)');
-    csCtx.fillStyle = csGrad;
-    csCtx.fillRect(0, 0, 128, 128);
-    const csTex = new THREE.CanvasTexture(csCanvas);
-    this.contactShadowMesh = new THREE.Mesh(
-      new THREE.PlaneGeometry(2.7, 4.4),
-      new THREE.MeshBasicMaterial({
-        map: csTex,
-        transparent: true,
-        depthWrite: false,
-      })
-    );
-    this.contactShadowMesh.rotation.x = -Math.PI / 2;
-    this.contactShadowMesh.position.y = 0.06;
-    this.vehicle.group.add(this.contactShadowMesh);
-
-    // Attach lightweight additive bloom halos to taillights & Nitro exhaust flames
+  private attachVehicleLightsAndFlames() {
     for (const s of this.bloomSprites) {
       s.parent?.remove(s);
       (s.material as THREE.SpriteMaterial).dispose();
@@ -875,7 +841,43 @@ export class TerrainSandboxEngine {
       this.vehicle.chassis.add(flame);
       this.nitroFlames.push(flame);
     }
+  }
 
+  private spawnHeroVehicle() {
+    this.cleanupVehicleTempResources();
+    if (this.vehicle) {
+      this.scene.remove(this.vehicle.group);
+    }
+    this.vehicle = buildHeroPlaceholder();
+    this.cacheVehicleMaterials();
+    this.scene.add(this.vehicle.group);
+    this.vehicle.colliderHelper.visible = this.config.debug.showColliders;
+
+    // Grounded contact shadow decal directly beneath the chassis
+    const csCanvas = document.createElement('canvas');
+    csCanvas.width = 128;
+    csCanvas.height = 128;
+    const csCtx = csCanvas.getContext('2d')!;
+    const csGrad = csCtx.createRadialGradient(64, 64, 8, 64, 64, 60);
+    csGrad.addColorStop(0, 'rgba(0,0,0,0.68)');
+    csGrad.addColorStop(0.6, 'rgba(0,0,0,0.28)');
+    csGrad.addColorStop(1, 'rgba(0,0,0,0)');
+    csCtx.fillStyle = csGrad;
+    csCtx.fillRect(0, 0, 128, 128);
+    const csTex = new THREE.CanvasTexture(csCanvas);
+    this.contactShadowMesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(2.7, 4.4),
+      new THREE.MeshBasicMaterial({
+        map: csTex,
+        transparent: true,
+        depthWrite: false,
+      })
+    );
+    this.contactShadowMesh.rotation.x = -Math.PI / 2;
+    this.contactShadowMesh.position.y = 0.06;
+    this.vehicle.group.add(this.contactShadowMesh);
+
+    this.attachVehicleLightsAndFlames();
     this.applyVehicleStyle(this.config.renderStyle);
   }
 
@@ -890,6 +892,28 @@ export class TerrainSandboxEngine {
       mat.dispose();
     }
     this.tempVehicleMaterials = [];
+  }
+
+  private applyPsxShader(mat: THREE.Material, enabled: boolean) {
+    if (enabled) {
+      mat.customProgramCacheKey = () => 'psx_retro_v1';
+      mat.onBeforeCompile = (shader) => {
+        shader.vertexShader = shader.vertexShader.replace(
+          '#include <project_vertex>',
+          `#include <project_vertex>
+           gl_Position.xyz = floor(gl_Position.xyz * 88.0 + 0.5) / 88.0;`
+        );
+        shader.fragmentShader = shader.fragmentShader.replace(
+          '#include <dithering_fragment>',
+          `#include <dithering_fragment>
+           gl_FragColor.rgb = floor(gl_FragColor.rgb * 31.0 + 0.5) / 31.0;`
+        );
+      };
+    } else {
+      mat.customProgramCacheKey = () => 'standard_v1';
+      mat.onBeforeCompile = () => {};
+    }
+    mat.needsUpdate = true;
   }
 
   private applyVehicleStyle(style: RenderStyle) {
@@ -968,6 +992,7 @@ export class TerrainSandboxEngine {
           emissive: std.emissive ? std.emissive.clone() : new THREE.Color(0x000000),
           emissiveIntensity: std.emissiveIntensity ?? 0,
         });
+        this.applyPsxShader(psxMat, true);
         mesh.material = psxMat;
         this.tempVehicleMaterials.push(psxMat);
       } else if (style === 'synthwave') {
@@ -1054,11 +1079,6 @@ export class TerrainSandboxEngine {
 
   public updateConfig(next: SandboxConfig) {
     this.config = structuredClone(next);
-
-    if (next.vehicle !== this.currentVehicleType) {
-      this.spawnVehicle(next.vehicle);
-    }
-
     this.applyConfig(next);
   }
 
@@ -1187,7 +1207,7 @@ export class TerrainSandboxEngine {
     const prevStyle = this.currentAppliedStyle;
     this.currentAppliedStyle = style;
 
-    // Only resize/change pixelRatio when entering or leaving PSX pixelated mode
+    // Only resize/change pixelRatio and PSX shader when entering or leaving PSX pixelated mode
     if (style === 'psx' || prevStyle === 'psx') {
       const w = this.container.clientWidth || window.innerWidth;
       const h = this.container.clientHeight || window.innerHeight;
@@ -1200,6 +1220,15 @@ export class TerrainSandboxEngine {
       this.renderer.setPixelRatio(targetRatio);
       this.renderer.domElement.style.imageRendering = style === 'psx' ? 'pixelated' : 'auto';
       this.renderer.setSize(w, h, false);
+
+      // Authentic PS1 vertex jitter + 15-bit quantization on terrain + NearestFilter
+      const isPsx = style === 'psx';
+      for (const tex of [this.terrainAlbedoTex, this.terrainNormalTex, this.terrainRoughTex]) {
+        tex.minFilter = isPsx ? THREE.NearestFilter : THREE.LinearMipmapLinearFilter;
+        tex.magFilter = isPsx ? THREE.NearestFilter : THREE.LinearFilter;
+        tex.needsUpdate = true;
+      }
+      this.applyPsxShader(this.terrainMat, isPsx);
     }
 
     this.terrainMat.wireframe = false;

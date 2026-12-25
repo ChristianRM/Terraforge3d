@@ -1,15 +1,26 @@
 import { useEffect, useRef, useState } from 'react';
-import { SlidersHorizontal, Camera as CameraIcon, X } from 'lucide-react';
+import { SlidersHorizontal, Camera as CameraIcon, X, Wand2 } from 'lucide-react';
 import { TerrainSandboxEngine } from './engine/TerrainSandboxEngine';
 import { generateExportPayload } from './engine/shaderPresets';
-import { SandboxConfig, TelemetryData } from './types';
+import { buildAiPrompt } from './engine/promptBuilder';
+import { PostFilter, SandboxConfig, TelemetryData } from './types';
 import { TopHeader } from './components/TopHeader';
 import { LeftPanel } from './components/LeftPanel';
 import { RightPanel } from './components/RightPanel';
 import { BottomHud } from './components/BottomHud';
 
+const FILTER_CSS: Record<PostFilter, string> = {
+  none: '',
+  cinematic: 'contrast(1.12) saturate(1.18) sepia(0.12)',
+  crt: 'contrast(1.2) saturate(1.25) brightness(0.95)',
+  noir: 'grayscale(1) contrast(1.35) brightness(0.95)',
+  nightvision: 'grayscale(1) sepia(1) hue-rotate(72deg) saturate(2.8) contrast(1.2)',
+  thermal: 'hue-rotate(190deg) saturate(3.0) contrast(1.35)',
+};
+
 const INITIAL_CONFIG: SandboxConfig = {
   renderStyle: 'pbr',
+  postFilter: 'none',
   biome: 'mud',
   autoTransition: true,
   weather: {
@@ -23,6 +34,7 @@ const INITIAL_CONFIG: SandboxConfig = {
     waterPhysics: true,
     godRays: true,
     tireDeformation: true,
+    bloom: true,
   },
   cameraMode: 'chase',
   vehicle: 'buggy',
@@ -54,6 +66,8 @@ export function App() {
   const [telemetry, setTelemetry] = useState<TelemetryData>(INITIAL_TELEMETRY);
   const [toast, setToast] = useState<string | null>(null);
   const [exportModal, setExportModal] = useState<string | null>(null);
+  const [promptOpen, setPromptOpen] = useState(false);
+  const [promptLang, setPromptLang] = useState<'es' | 'en'>('es');
   const [mobilePanel, setMobilePanel] = useState<'none' | 'left' | 'right'>('none');
 
   useEffect(() => {
@@ -98,7 +112,22 @@ export function App() {
   return (
     <div className="relative h-[100dvh] w-screen overflow-hidden bg-slate-950">
       {/* 3D WebGL Viewport */}
-      <div ref={viewportRef} className="absolute inset-0 h-full w-full" />
+      <div
+        ref={viewportRef}
+        style={{ filter: FILTER_CSS[config.postFilter] || undefined }}
+        className="absolute inset-0 h-full w-full transition-[filter] duration-300"
+      />
+
+      {/* Optional CRT Scanlines Overlay */}
+      {config.postFilter === 'crt' && (
+        <div
+          className="pointer-events-none fixed inset-0 z-10 opacity-30"
+          style={{
+            backgroundImage:
+              'repeating-linear-gradient(0deg, rgba(0,0,0,0.65) 0px, rgba(0,0,0,0.65) 1px, transparent 1px, transparent 3px)',
+          }}
+        />
+      )}
 
       {/* Subtle cinematic vignette */}
       <div className="pointer-events-none fixed inset-0 bg-[radial-gradient(circle_at_center,transparent_58%,rgba(2,6,23,0.48)_100%)]" />
@@ -144,6 +173,7 @@ export function App() {
               config={config}
               onChange={setConfig}
               onExportShader={handleExportShader}
+              onGeneratePrompt={() => setPromptOpen(true)}
               onCopyUrl={handleCopyUrl}
             />
           </div>
@@ -156,6 +186,7 @@ export function App() {
                   config={config}
                   onChange={setConfig}
                   onExportShader={handleExportShader}
+                  onGeneratePrompt={() => setPromptOpen(true)}
                   onCopyUrl={handleCopyUrl}
                 />
               ) : (
@@ -178,6 +209,54 @@ export function App() {
       {toast && (
         <div className="fixed bottom-24 left-1/2 z-50 -translate-x-1/2 rounded-lg border border-amber-400/50 bg-slate-950/90 px-4 py-2 font-mono-tech text-xs text-amber-200 shadow-xl backdrop-blur-md">
           {toast}
+        </div>
+      )}
+
+      {/* AI Prompt Generator Modal */}
+      {promptOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-sm">
+          <div className="flex max-h-[85vh] w-full max-w-xl flex-col rounded-2xl border border-amber-400/30 bg-slate-900 p-4 shadow-2xl">
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Wand2 className="h-4 w-4 text-amber-400" />
+                <h3 className="font-mono-tech text-xs font-bold tracking-wider text-amber-300 uppercase">
+                  AI Game Prompt Builder
+                </h3>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => setPromptLang((l) => (l === 'es' ? 'en' : 'es'))}
+                  className="rounded-md border border-white/15 bg-white/5 px-2 py-0.5 font-mono-tech text-[10px] font-bold text-cyan-300 hover:bg-white/10"
+                >
+                  {promptLang === 'es' ? '🇪🇸 ES' : '🇺🇸 EN'}
+                </button>
+                <button
+                  onClick={() => setPromptOpen(false)}
+                  className="rounded-lg p-1 text-slate-400 hover:bg-white/10 hover:text-white"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+            <p className="mb-2 text-[11px] text-slate-400">
+              Copia este prompt generado a partir de tu configuración actual para pedirle este juego a cualquier IA:
+            </p>
+            <pre className="panel-scroll whitespace-pre-wrap overflow-auto rounded-xl border border-white/10 bg-slate-950 p-3 font-sans text-xs leading-relaxed text-slate-100">
+              {buildAiPrompt(config, promptLang)}
+            </pre>
+            <div className="mt-3 flex justify-end gap-2">
+              <button
+                onClick={() => {
+                  navigator.clipboard?.writeText(buildAiPrompt(config, promptLang));
+                  showToast('AI Prompt copied!');
+                  setPromptOpen(false);
+                }}
+                className="rounded-lg bg-gradient-to-r from-amber-500 to-orange-500 px-4 py-2 text-xs font-extrabold text-slate-950 hover:brightness-110"
+              >
+                Copy Prompt
+              </button>
+            </div>
+          </div>
         </div>
       )}
 

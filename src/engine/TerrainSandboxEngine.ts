@@ -1,4 +1,9 @@
 import * as THREE from 'three';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import {
   BiomeType,
   CameraMode,
@@ -29,6 +34,9 @@ const TRACK_RZ = 58;
 export class TerrainSandboxEngine {
   private container: HTMLElement;
   private renderer: THREE.WebGLRenderer;
+  private composer: EffectComposer;
+  private bloomPass: UnrealBloomPass;
+  private isMobile: boolean;
   private scene: THREE.Scene;
   private camera: THREE.PerspectiveCamera;
 
@@ -107,13 +115,16 @@ export class TerrainSandboxEngine {
 
     const width = container.clientWidth || window.innerWidth;
     const height = container.clientHeight || window.innerHeight;
+    this.isMobile = width < 768;
 
     this.renderer = new THREE.WebGLRenderer({
-      antialias: true,
+      antialias: !this.isMobile,
       powerPreference: 'high-performance',
     });
     this.renderer.setSize(width, height);
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.setPixelRatio(
+      this.isMobile ? Math.min(window.devicePixelRatio, 1.35) : Math.min(window.devicePixelRatio, 2)
+    );
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -124,7 +135,25 @@ export class TerrainSandboxEngine {
     this.scene.background = new THREE.Color(0x1e293b);
     this.scene.fog = new THREE.FogExp2(0xd99b66, 0.0045);
 
+    // Lightweight HDRI environment reflections for PBR & wet puddles
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    this.scene.environmentIntensity = 0.55;
+    pmrem.dispose();
+
     this.camera = new THREE.PerspectiveCamera(62, width / height, 0.2, 420);
+
+    // Adaptive Post-Processing Composer (Bloom)
+    this.composer = new EffectComposer(this.renderer);
+    this.composer.addPass(new RenderPass(this.scene, this.camera));
+    this.bloomPass = new UnrealBloomPass(
+      new THREE.Vector2(width, height),
+      0.42,
+      0.55,
+      0.85
+    );
+    this.composer.addPass(this.bloomPass);
+    this.composer.addPass(new OutputPass());
 
     // Lighting
     this.hemiLight = new THREE.HemisphereLight(0xfde68a, 0x334155, 0.85);
@@ -133,7 +162,8 @@ export class TerrainSandboxEngine {
     this.sunLight = new THREE.DirectionalLight(0xffb86c, 2.8);
     this.sunLight.position.set(60, 32, -45);
     this.sunLight.castShadow = true;
-    this.sunLight.shadow.mapSize.set(2048, 2048);
+    const shadowRes = this.isMobile ? 1024 : 2048;
+    this.sunLight.shadow.mapSize.set(shadowRes, shadowRes);
     this.sunLight.shadow.camera.near = 5;
     this.sunLight.shadow.camera.far = 220;
     const d = 95;
@@ -533,10 +563,14 @@ export class TerrainSandboxEngine {
     const h = this.container.clientHeight || window.innerHeight;
 
     // Reset PSX pixelation by default
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    const targetRatio = this.isMobile
+      ? Math.min(window.devicePixelRatio, 1.35)
+      : Math.min(window.devicePixelRatio, 2);
+    this.renderer.setPixelRatio(targetRatio);
     this.renderer.domElement.style.imageRendering = 'auto';
     this.terrainMat.wireframe = false;
     this.terrainMat.flatShading = false;
+    this.bloomPass.strength = this.config.effects.bloom ? 0.38 : 0;
 
     if (style === 'psx') {
       this.renderer.setPixelRatio(0.32);
@@ -553,12 +587,14 @@ export class TerrainSandboxEngine {
       (this.scene.fog as THREE.FogExp2).color.setHex(0x2e0854);
       this.terrainWireOverlay.visible = true;
       this.wireframeOverlayMat.color.setHex(0xf43f5e);
+      this.bloomPass.strength = this.config.effects.bloom ? 0.72 : 0.35;
     } else {
       this.wireframeOverlayMat.color.setHex(0x38bdf8);
     }
 
     this.terrainMat.needsUpdate = true;
     this.renderer.setSize(w, h, false);
+    this.composer.setSize(w, h);
   }
 
   private emitParticles(dt: number, pos: THREE.Vector3, forward: THREE.Vector3, biome: BiomeType) {
@@ -829,7 +865,11 @@ export class TerrainSandboxEngine {
     }
 
     this.updateCamera(dt, pos, forward);
-    this.renderer.render(this.scene, this.camera);
+    if (this.config.renderStyle !== 'psx' && (this.config.effects.bloom || this.config.renderStyle === 'synthwave')) {
+      this.composer.render();
+    } else {
+      this.renderer.render(this.scene, this.camera);
+    }
 
     // Emit telemetry ~10x/sec
     this.telemetryTimer += dt;
@@ -857,9 +897,11 @@ export class TerrainSandboxEngine {
   private handleResize = () => {
     const w = this.container.clientWidth || window.innerWidth;
     const h = this.container.clientHeight || window.innerHeight;
+    this.isMobile = w < 768;
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h);
+    this.composer.setSize(w, h);
   };
 
   private handleKeyDown = (e: KeyboardEvent) => {

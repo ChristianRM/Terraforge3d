@@ -12,6 +12,14 @@ export type CameraMode = 'chase' | 'drone' | 'isometric' | 'cockpit';
 
 export type VehicleType = 'buggy' | 'suv' | 'muscle' | 'kart';
 
+export type PostFilter =
+  | 'none'
+  | 'cinematic'
+  | 'crt'
+  | 'noir'
+  | 'nightvision'
+  | 'thermal';
+
 export interface WeatherConfig {
   timeOfDay: number; // 0..100 (72 = Golden Hour)
   rainIntensity: number; // 0..100
@@ -24,6 +32,7 @@ export interface EffectsConfig {
   waterPhysics: boolean;
   godRays: boolean;
   tireDeformation: boolean;
+  bloom: boolean;
 }
 
 export interface DebugConfig {
@@ -35,6 +44,7 @@ export interface DebugConfig {
 
 export interface SandboxConfig {
   renderStyle: RenderStyle;
+  postFilter: PostFilter;
   biome: BiomeType;
   autoTransition: boolean;
   weather: WeatherConfig;

@@ -1,11 +1,13 @@
 import React from 'react';
-import { Code2, Copy, Sparkles } from 'lucide-react';
-import { BiomeType, RenderStyle, SandboxConfig } from '../types';
+import { Code2, Copy, Shuffle, Sparkles, Wand2 } from 'lucide-react';
+import { BiomeType, PostFilter, RenderStyle, SandboxConfig } from '../types';
+import { STARTER_PRESETS, createRandomConfig } from '../engine/promptBuilder';
 
 interface LeftPanelProps {
   config: SandboxConfig;
   onChange: (updater: (prev: SandboxConfig) => SandboxConfig) => void;
   onExportShader: () => void;
+  onGeneratePrompt: () => void;
   onCopyUrl: () => void;
 }
 
@@ -25,10 +27,20 @@ const BIOMES: { id: BiomeType; label: string }[] = [
   { id: 'snow', label: 'Snowy / Icy Pass' },
 ];
 
+const POST_FILTERS: { id: PostFilter; label: string }[] = [
+  { id: 'none', label: 'Clean' },
+  { id: 'cinematic', label: 'Cinematic' },
+  { id: 'crt', label: 'CRT / VHS' },
+  { id: 'noir', label: 'Noir' },
+  { id: 'nightvision', label: 'Night Vis' },
+  { id: 'thermal', label: 'Thermal' },
+];
+
 export const LeftPanel: React.FC<LeftPanelProps> = ({
   config,
   onChange,
   onExportShader,
+  onGeneratePrompt,
   onCopyUrl,
 }) => {
   const setStyle = (renderStyle: RenderStyle) =>
@@ -48,6 +60,42 @@ export const LeftPanel: React.FC<LeftPanelProps> = ({
 
   return (
     <aside className="pointer-events-auto panel-scroll flex max-h-full lg:max-h-[calc(100vh-140px)] w-full lg:w-72 flex-col gap-3 overflow-y-auto overscroll-contain rounded-2xl border border-white/15 bg-slate-950/80 lg:bg-slate-950/65 p-3.5 pb-5 shadow-2xl backdrop-blur-xl">
+      {/* 1-CLICK VIBES & SURPRISE ME */}
+      <div>
+        <div className="mb-1.5 flex items-center justify-between">
+          <h2 className="font-mono-tech text-[10px] font-bold tracking-wider text-emerald-300 uppercase">
+            1-Click Vibes
+          </h2>
+          <button
+            onClick={() => onChange((prev) => createRandomConfig(prev))}
+            className="flex items-center gap-1 rounded-md border border-amber-400/40 bg-amber-500/15 px-2 py-0.5 font-mono-tech text-[9px] font-bold text-amber-200 transition hover:bg-amber-500/25"
+          >
+            <Shuffle className="h-2.5 w-2.5" />
+            <span>Surprise Me</span>
+          </button>
+        </div>
+        <div className="flex flex-wrap gap-1">
+          {STARTER_PRESETS.map((preset) => (
+            <button
+              key={preset.id}
+              onClick={() =>
+                onChange((prev) => ({
+                  ...prev,
+                  ...preset.config,
+                  autoTransition: false,
+                }))
+              }
+              className="flex items-center gap-1 rounded-md border border-white/10 bg-white/5 px-2 py-1 text-[10px] font-medium text-slate-200 transition hover:border-amber-400/40 hover:bg-amber-500/15"
+            >
+              <span>{preset.emoji}</span>
+              <span>{preset.label}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="h-px bg-white/10" />
+
       {/* RENDER STYLE & SHADERS */}
       <div>
         <div className="mb-2 flex items-center justify-between">
@@ -174,6 +222,7 @@ export const LeftPanel: React.FC<LeftPanelProps> = ({
         </h2>
         <div className="grid grid-cols-2 gap-1.5">
           {[
+            { key: 'bloom' as const, label: 'HDR Bloom' },
             { key: 'mudSplatter' as const, label: 'Volumetric Mud' },
             { key: 'waterPhysics' as const, label: 'Water Physics' },
             { key: 'godRays' as const, label: 'God Rays' },
@@ -204,22 +253,58 @@ export const LeftPanel: React.FC<LeftPanelProps> = ({
         </div>
       </div>
 
+      <div className="h-px bg-white/10" />
+
+      {/* CAMERA POST-FILTERS */}
+      <div>
+        <h2 className="mb-1.5 font-mono-tech text-[10px] font-bold tracking-wider text-slate-300 uppercase">
+          Lens &amp; Color Filters
+        </h2>
+        <div className="grid grid-cols-3 gap-1">
+          {POST_FILTERS.map((f) => {
+            const active = config.postFilter === f.id;
+            return (
+              <button
+                key={f.id}
+                onClick={() => onChange((prev) => ({ ...prev, postFilter: f.id }))}
+                className={`rounded-md border px-1.5 py-1 text-[10px] font-medium transition ${
+                  active
+                    ? 'border-cyan-400/50 bg-cyan-500/20 text-cyan-200 font-semibold'
+                    : 'border-white/10 bg-white/5 text-slate-400 hover:text-white'
+                }`}
+              >
+                {f.label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
       {/* Bottom Buttons */}
       <div className="mt-1 flex flex-col gap-1.5">
         <button
-          onClick={onExportShader}
-          className="flex items-center justify-center gap-1.5 rounded-lg border border-amber-400/40 bg-amber-500/15 px-3 py-1.5 font-mono-tech text-[10px] font-bold text-amber-200 transition hover:bg-amber-500/25"
+          onClick={onGeneratePrompt}
+          className="flex items-center justify-center gap-1.5 rounded-lg border border-amber-300/60 bg-gradient-to-r from-amber-500 to-orange-500 px-3 py-2 font-mono-tech text-[10px] font-extrabold text-slate-950 shadow-[0_0_16px_rgba(245,158,11,0.4)] transition hover:brightness-110"
         >
-          <Code2 className="h-3.5 w-3.5" />
-          <span>EXPORT SHADER CODE (.json / GLSL)</span>
+          <Wand2 className="h-3.5 w-3.5" />
+          <span>GENERATE AI PROMPT</span>
         </button>
-        <button
-          onClick={onCopyUrl}
-          className="flex items-center justify-center gap-1.5 rounded-lg border border-white/15 bg-white/5 px-3 py-1.5 font-mono-tech text-[10px] font-semibold text-slate-200 transition hover:bg-white/10"
-        >
-          <Copy className="h-3.5 w-3.5" />
-          <span>COPY CONFIG URL</span>
-        </button>
+        <div className="grid grid-cols-2 gap-1.5">
+          <button
+            onClick={onExportShader}
+            className="flex items-center justify-center gap-1 rounded-lg border border-amber-400/40 bg-amber-500/15 px-2 py-1.5 font-mono-tech text-[9px] font-bold text-amber-200 transition hover:bg-amber-500/25"
+          >
+            <Code2 className="h-3 w-3" />
+            <span>GLSL / JSON</span>
+          </button>
+          <button
+            onClick={onCopyUrl}
+            className="flex items-center justify-center gap-1 rounded-lg border border-white/15 bg-white/5 px-2 py-1.5 font-mono-tech text-[9px] font-semibold text-slate-200 transition hover:bg-white/10"
+          >
+            <Copy className="h-3 w-3" />
+            <span>COPY URL</span>
+          </button>
+        </div>
       </div>
     </aside>
   );

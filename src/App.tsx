@@ -118,6 +118,7 @@ export function App() {
   const [exportModal, setExportModal] = useState<string | null>(null);
   const [promptOpen, setPromptOpen] = useState(false);
   const [promptLang, setPromptLang] = useState<'es' | 'en'>('es');
+  const [promptMode, setPromptMode] = useState<'style' | 'scratch'>('style');
   const [mobileTab, setMobileTab] = useState<MobileTab>('vibes');
   const [draggingWipe, setDraggingWipe] = useState(false);
   const errorsRef = useRef<string[]>([]);
@@ -318,12 +319,24 @@ export function App() {
                   AI Game Prompt Builder
                 </h3>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-1.5">
+                <button
+                  onClick={() => setPromptMode((m) => (m === 'style' ? 'scratch' : 'style'))}
+                  className="rounded-md border border-amber-400/40 bg-amber-500/15 px-2 py-0.5 font-mono-tech text-[10px] font-bold text-amber-200 hover:bg-amber-500/25"
+                >
+                  {promptMode === 'style'
+                    ? promptLang === 'es'
+                      ? 'Solo Estilo'
+                      : 'Style Only'
+                    : promptLang === 'es'
+                    ? 'Desde Cero'
+                    : 'From Scratch'}
+                </button>
                 <button
                   onClick={() => setPromptLang((l) => (l === 'es' ? 'en' : 'es'))}
                   className="rounded-md border border-white/15 bg-white/5 px-2 py-0.5 font-mono-tech text-[10px] font-bold text-cyan-300 hover:bg-white/10"
                 >
-                  {promptLang === 'es' ? '🇪🇸 ES' : '🇺🇸 EN'}
+                  {promptLang === 'es' ? '🇲🇽 ES' : '🇺🇸 EN'}
                 </button>
                 <button
                   onClick={() => setPromptOpen(false)}
@@ -334,15 +347,17 @@ export function App() {
               </div>
             </div>
             <p className="mb-2 text-[11px] text-slate-400">
-              Copia este prompt generado a partir de tu configuración actual para pedirle este juego a cualquier IA:
+              {promptMode === 'style'
+                ? 'Copia estas características visuales para aplicarlas a tu escena actual:'
+                : 'Copia este prompt completo para crear el juego desde cero:'}
             </p>
             <pre className="panel-scroll whitespace-pre-wrap overflow-auto rounded-xl border border-white/10 bg-slate-950 p-3 font-sans text-xs leading-relaxed text-slate-100">
-              {buildAiPrompt(config, promptLang)}
+              {buildAiPrompt(config, promptLang, promptMode)}
             </pre>
             <div className="mt-3 flex justify-end gap-2">
               <button
                 onClick={() => {
-                  navigator.clipboard?.writeText(buildAiPrompt(config, promptLang));
+                  navigator.clipboard?.writeText(buildAiPrompt(config, promptLang, promptMode));
                   showToast('AI Prompt copied!');
                   setPromptOpen(false);
                 }}

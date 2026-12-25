@@ -230,7 +230,11 @@ export function createRandomConfig(current: SandboxConfig): SandboxConfig {
   };
 }
 
-export function buildAiPrompt(config: SandboxConfig, lang: 'es' | 'en'): string {
+export function buildAiPrompt(
+  config: SandboxConfig,
+  lang: 'es' | 'en',
+  mode: 'style' | 'scratch' = 'style'
+): string {
   const styleNames: Record<RenderStyle, [string, string]> = {
     pbr: ['Clean PBR con reflejos HDRI', 'Clean PBR with HDRI reflections'],
     toon: ['Toon / Cel-Shaded estilo anime', 'Toon / Cel-Shaded anime style'],
@@ -283,24 +287,42 @@ export function buildAiPrompt(config: SandboxConfig, lang: 'es' | 'en'): string 
   const idx = lang === 'es' ? 0 : 1;
 
   if (lang === 'es') {
-    return `Quiero crear un juego 3D en WebGL (Three.js + React + TypeScript) con esta dirección visual exacta:
+    const header =
+      mode === 'style'
+        ? 'Aplica esta dirección visual y configuración gráfica a mi escena/juego actual:'
+        : 'Quiero crear un juego 3D en WebGL (Three.js + React + TypeScript) con esta dirección visual exacta:';
+    const extra =
+      mode === 'style'
+        ? ''
+        : `\n- Interfaz (HUD): HUD minimalista glassmorphic adaptado a desktop y móvil.`;
+
+    return `${header}
 - Estilo base: ${styleNames[config.renderStyle][idx]}.
 - Capas de Render activas (${layerLabels.length}): ${layerLabels.length ? layerLabels.join(', ') : 'ninguna (flat básico)'}.
 - Escenario / Bioma: ${biomeNames[config.biome][idx]}.
-- Cámara y Control: ${camNames[config.cameraMode][idx]}, conducción WASD/táctil con Nitro Boost.
+- Cámara: ${camNames[config.cameraMode][idx]}.
 - Atmósfera: ${timeDesc}, lluvia ${config.weather.rainIntensity}%, niebla ${config.weather.fogDensity}%, viento ${config.weather.windSpeed}%.
-- Partículas y Filtros: ${fxList.length ? fxList.join(', ') : 'estándar'}.
+- Efectos y Filtros: ${fxList.length ? fxList.join(', ') : 'estándar'}.${extra}
 
 Glosario de términos activos: ${glossary || 'Render plano sin capas extra.'}`;
   }
 
-  return `Build a 3D WebGL game (Three.js + React + TypeScript) matching this exact visual stack:
+  const headerEn =
+    mode === 'style'
+      ? 'Apply this exact visual direction and rendering stack to my current scene/game:'
+      : 'Build a 3D WebGL game (Three.js + React + TypeScript) matching this exact visual stack:';
+  const extraEn =
+    mode === 'style'
+      ? ''
+      : `\n- UI / HUD: Sleek glassmorphic HUD with responsive desktop/mobile layout.`;
+
+  return `${headerEn}
 - Base Style: ${styleNames[config.renderStyle][idx]}.
 - Active Render Layers (${layerLabels.length}): ${layerLabels.length ? layerLabels.join(', ') : 'none (raw flat)'}.
 - Environment / Biome: ${biomeNames[config.biome][idx]}.
-- Camera & Controls: ${camNames[config.cameraMode][idx]}, WASD/touch steering with Nitro Boost.
+- Camera: ${camNames[config.cameraMode][idx]}.
 - Atmosphere: ${timeDesc}, ${config.weather.rainIntensity}% rain, ${config.weather.fogDensity}% fog, ${config.weather.windSpeed}% wind.
-- Particles & Filters: ${fxList.length ? fxList.join(', ') : 'standard'}.
+- Effects & Filters: ${fxList.length ? fxList.join(', ') : 'standard'}.${extraEn}
 
 Glossary of active terms: ${glossary || 'Raw flat baseline with no extra layers.'}`;
 }

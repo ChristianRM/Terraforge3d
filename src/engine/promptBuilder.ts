@@ -108,7 +108,7 @@ export const STARTER_PRESETS: StarterPreset[] = [
     emoji: '🏆',
     config: {
       renderStyle: 'pbr',
-      postFilter: 'cinematic',
+      postFilter: 'none',
       biome: 'mud',
       cameraMode: 'chase',
       vehicle: 'buggy',

@@ -546,8 +546,11 @@ export class TerrainSandboxEngine {
     });
     const cragMat = new THREE.MeshStandardMaterial({
       vertexColors: true,
-      roughness: 0.9,
-      flatShading: true,
+      map: this.terrainAlbedoTex,
+      normalMap: this.terrainNormalTex,
+      normalScale: new THREE.Vector2(1.4, 1.4),
+      roughness: 0.78,
+      flatShading: false,
     });
     const postMat = new THREE.MeshStandardMaterial({ color: 0x6b4c35, roughness: 0.9 });
     const railMat = new THREE.MeshStandardMaterial({ color: 0x8a6446, roughness: 0.88 });

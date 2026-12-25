@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { SlidersHorizontal, Camera as CameraIcon, X, Wand2 } from 'lucide-react';
+import { X, Wand2 } from 'lucide-react';
 import { TerrainSandboxEngine } from './engine/TerrainSandboxEngine';
 import { generateExportPayload } from './engine/shaderPresets';
 import { buildAiPrompt } from './engine/promptBuilder';
@@ -7,7 +7,23 @@ import { PostFilter, SandboxConfig, TelemetryData } from './types';
 import { TopHeader } from './components/TopHeader';
 import { LeftPanel } from './components/LeftPanel';
 import { RightPanel } from './components/RightPanel';
+import { MobileDock } from './components/MobileDock';
 import { BottomHud } from './components/BottomHud';
+
+declare global {
+  interface Window {
+    __TERRAFORGE_STATE__?: {
+      biome: string;
+      style: string;
+      layers: SandboxConfig['layers'];
+      camera: string;
+      vehicle: string;
+      compareWipe: boolean;
+      hash: string;
+      errors: string[];
+    };
+  }
+}
 
 const FILTER_CSS: Record<PostFilter, string> = {
   none: '',
@@ -103,8 +119,8 @@ export function App() {
   const [exportModal, setExportModal] = useState<string | null>(null);
   const [promptOpen, setPromptOpen] = useState(false);
   const [promptLang, setPromptLang] = useState<'es' | 'en'>('es');
-  const [mobilePanel, setMobilePanel] = useState<'none' | 'left' | 'right'>('none');
   const [draggingWipe, setDraggingWipe] = useState(false);
+  const errorsRef = useRef<string[]>([]);
 
   const syncedTelemetry: TelemetryData = config.autoTransition
     ? telemetry
@@ -127,7 +143,26 @@ export function App() {
 
   useEffect(() => {
     engineRef.current?.updateConfig(config);
-  }, [config]);
+    try {
+      const encoded = btoa(JSON.stringify(config));
+      const nextHash = `#cfg=${encoded}`;
+      if (window.location.hash !== nextHash) {
+        window.history.replaceState(null, '', nextHash);
+      }
+      window.__TERRAFORGE_STATE__ = {
+        biome: syncedTelemetry.currentBiome,
+        style: config.renderStyle,
+        layers: config.layers,
+        camera: config.cameraMode,
+        vehicle: config.vehicle,
+        compareWipe: config.compareWipe,
+        hash: nextHash,
+        errors: errorsRef.current,
+      };
+    } catch {
+      // ignore
+    }
+  }, [config, syncedTelemetry.currentBiome]);
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -210,45 +245,16 @@ export function App() {
       {/* Non-overlapping Flex Layout Shell */}
       <div className="pointer-events-none relative z-20 flex h-full w-full flex-col justify-between">
         {/* Top Header */}
-        <div>
-          <TopHeader
-            telemetry={syncedTelemetry}
-            compareWipe={config.compareWipe}
-            onToggleCompare={() =>
-              setConfig((prev) => ({ ...prev, compareWipe: !prev.compareWipe }))
-            }
-          />
+        <TopHeader
+          telemetry={syncedTelemetry}
+          compareWipe={config.compareWipe}
+          onToggleCompare={() =>
+            setConfig((prev) => ({ ...prev, compareWipe: !prev.compareWipe }))
+          }
+        />
 
-          {/* Mobile Panel Toggles (hidden on lg+ desktop) */}
-          <div className="pointer-events-auto flex items-center justify-between gap-2 px-3 pt-2 lg:hidden">
-            <button
-              onClick={() => setMobilePanel((p) => (p === 'left' ? 'none' : 'left'))}
-              className={`flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold backdrop-blur-md transition ${
-                mobilePanel === 'left'
-                  ? 'border-amber-400 bg-amber-500/25 text-amber-200'
-                  : 'border-white/15 bg-slate-950/80 text-amber-300'
-              }`}
-            >
-              <SlidersHorizontal className="h-3.5 w-3.5" />
-              <span>{mobilePanel === 'left' ? 'Close Shaders ✕' : 'Shaders & Biomes'}</span>
-            </button>
-            <button
-              onClick={() => setMobilePanel((p) => (p === 'right' ? 'none' : 'right'))}
-              className={`flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold backdrop-blur-md transition ${
-                mobilePanel === 'right'
-                  ? 'border-cyan-400 bg-cyan-500/25 text-cyan-200'
-                  : 'border-white/15 bg-slate-950/80 text-cyan-300'
-              }`}
-            >
-              <CameraIcon className="h-3.5 w-3.5" />
-              <span>{mobilePanel === 'right' ? 'Close Config ✕' : 'Camera & Car'}</span>
-            </button>
-          </div>
-        </div>
-
-        {/* Middle Viewport & Panels Area */}
-        <div className="relative flex min-h-0 flex-1 items-end lg:items-start justify-between px-3 py-2 lg:px-4 lg:py-3">
-          {/* Desktop Left Panel */}
+        {/* Desktop Panels Area (hidden on mobile; 3D scene stays 65-70%+ open) */}
+        <div className="relative flex min-h-0 flex-1 items-start justify-between px-4 py-3">
           <div className="hidden lg:block h-full">
             <LeftPanel
               config={config}
@@ -259,31 +265,21 @@ export function App() {
             />
           </div>
 
-          {/* Mobile Active Panel (bottom sheet ~56dvh so 3D scene stays visible above) */}
-          {mobilePanel !== 'none' && (
-            <div className="mx-auto flex w-full max-w-md flex-col justify-end lg:hidden">
-              {mobilePanel === 'left' ? (
-                <LeftPanel
-                  config={config}
-                  onChange={setConfig}
-                  onExportShader={handleExportShader}
-                  onGeneratePrompt={() => setPromptOpen(true)}
-                  onCopyUrl={handleCopyUrl}
-                />
-              ) : (
-                <RightPanel config={config} onChange={setConfig} />
-              )}
-            </div>
-          )}
-
-          {/* Desktop Right Panel */}
           <div className="hidden lg:block h-full">
             <RightPanel config={config} onChange={setConfig} />
           </div>
         </div>
 
-        {/* Bottom HUD */}
-        <BottomHud telemetry={syncedTelemetry} />
+        {/* Mobile Compact Single-Section Dock + Bottom HUD */}
+        <div className="flex flex-col">
+          <MobileDock
+            config={config}
+            onChange={setConfig}
+            onGeneratePrompt={() => setPromptOpen(true)}
+            onCopyUrl={handleCopyUrl}
+          />
+          <BottomHud telemetry={syncedTelemetry} />
+        </div>
       </div>
 
       {/* Toast Notification */}

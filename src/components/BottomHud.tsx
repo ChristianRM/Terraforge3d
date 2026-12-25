@@ -66,7 +66,10 @@ export const BottomHud: React.FC<BottomHudProps> = ({ telemetry }) => {
 
         {/* Center Terrain Badge */}
         <div className="flex flex-col items-start gap-1">
-          <div className="rounded-md border border-cyan-400/35 bg-cyan-500/15 px-2.5 py-1 font-mono-tech text-[11px] font-bold tracking-wide text-cyan-200">
+          <div
+            data-testid="hud-terrain-badge"
+            className="rounded-md border border-cyan-400/35 bg-cyan-500/15 px-2.5 py-1 font-mono-tech text-[11px] font-bold tracking-wide text-cyan-200"
+          >
             {BIOME_BADGE[telemetry.currentBiome]}
           </div>
           <div className="flex items-center gap-2 text-[10px] text-slate-400 font-mono-tech">

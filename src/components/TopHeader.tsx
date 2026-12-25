@@ -54,6 +54,7 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
       {/* Top Right: Compare Wipe + GitHub Star Link */}
       <div className="flex items-center gap-2">
         <button
+          data-testid="compare-wipe-toggle"
           onClick={onToggleCompare}
           className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1 sm:py-1.5 text-[10px] sm:text-xs font-bold transition ${
             compareWipe

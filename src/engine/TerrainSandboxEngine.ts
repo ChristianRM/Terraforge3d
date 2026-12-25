@@ -49,8 +49,10 @@ export class TerrainSandboxEngine {
   private terrainBaseColors!: Float32Array;
   private terrainNoisyColors!: Float32Array;
   private terrainBumpTex!: THREE.CanvasTexture;
+  private particleTex!: THREE.CanvasTexture;
   private waterMesh!: THREE.Mesh;
   private waterMat!: THREE.MeshStandardMaterial;
+  private puddleMat!: THREE.MeshStandardMaterial;
   private causticsMesh!: THREE.Mesh;
   private activeFog: THREE.FogExp2;
   private puddleGroup = new THREE.Group();
@@ -132,7 +134,7 @@ export class TerrainSandboxEngine {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.15;
+    this.renderer.toneMappingExposure = 0.95;
     container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
@@ -148,14 +150,14 @@ export class TerrainSandboxEngine {
 
     this.camera = new THREE.PerspectiveCamera(62, width / height, 0.2, 420);
 
-    // Adaptive Post-Processing Composer (Bloom)
+    // Adaptive Post-Processing Composer (Bloom with high threshold to avoid snow/sky glare)
     this.composer = new EffectComposer(this.renderer);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
     this.bloomPass = new UnrealBloomPass(
       new THREE.Vector2(width, height),
-      0.42,
-      0.55,
-      0.85
+      0.22,
+      0.35,
+      0.94
     );
     this.composer.addPass(this.bloomPass);
     this.composer.addPass(new OutputPass());
@@ -353,18 +355,21 @@ export class TerrainSandboxEngine {
     this.causticsMesh.position.set(TRACK_RX - 2, -0.28, 14);
     this.scene.add(this.causticsMesh);
 
-    // Reflective puddles along road transition
-    const puddleMat = new THREE.MeshStandardMaterial({
-      color: 0x1e293b,
-      roughness: 0.04,
-      metalness: 0.88,
+    // Reflective puddles along road transition (sky-tinted, never flat black)
+    this.puddleMat = new THREE.MeshStandardMaterial({
+      color: 0x6488a8,
+      roughness: 0.06,
+      metalness: 0.62,
+      envMapIntensity: 2.2,
+      transparent: true,
+      opacity: 0.84,
     });
     for (let i = 0; i < 14; i++) {
       const a = 0.48 + i * 0.08;
       const pt = this.getTrackPoint(a, (i % 2 === 0 ? -1 : 1) * 2.2);
       const puddle = new THREE.Mesh(
         new THREE.CircleGeometry(1.4 + (i % 3) * 0.6, 16),
-        puddleMat
+        this.puddleMat
       );
       puddle.rotation.x = -Math.PI / 2;
       puddle.position.set(pt.x, pt.y + 0.05, pt.z);
@@ -460,6 +465,20 @@ export class TerrainSandboxEngine {
     this.scene.add(this.godRayGroup);
   }
 
+  private createSoftParticleTexture(): THREE.CanvasTexture {
+    const c = document.createElement('canvas');
+    c.width = 64;
+    c.height = 64;
+    const ctx = c.getContext('2d')!;
+    const grad = ctx.createRadialGradient(32, 32, 2, 32, 32, 30);
+    grad.addColorStop(0, 'rgba(255,255,255,1)');
+    grad.addColorStop(0.45, 'rgba(255,255,255,0.65)');
+    grad.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 64, 64);
+    return new THREE.CanvasTexture(c);
+  }
+
   private createParticlePoints(color: number, size: number, count: number, opacity: number) {
     const geo = new THREE.BufferGeometry();
     const positions = new Float32Array(count * 3);
@@ -467,8 +486,10 @@ export class TerrainSandboxEngine {
     const mat = new THREE.PointsMaterial({
       color,
       size,
+      map: this.particleTex,
       transparent: true,
       opacity,
+      alphaTest: 0.01,
       depthWrite: false,
     });
     const pts = new THREE.Points(geo, mat);
@@ -478,9 +499,10 @@ export class TerrainSandboxEngine {
   }
 
   private buildParticles() {
-    this.waterPoints = this.createParticlePoints(0xe0f2fe, 0.32, 180, 0.85);
-    this.mudPoints = this.createParticlePoints(0x5c4033, 0.28, 180, 0.9);
-    this.smokePoints = this.createParticlePoints(0xcbd5e1, 0.45, 120, 0.45);
+    this.particleTex = this.createSoftParticleTexture();
+    this.waterPoints = this.createParticlePoints(0xe0f2fe, 0.2, 180, 0.65);
+    this.mudPoints = this.createParticlePoints(0x5c4033, 0.18, 180, 0.78);
+    this.smokePoints = this.createParticlePoints(0xcbd5e1, 0.3, 120, 0.32);
 
     // Rain streaks
     const rainGeo = new THREE.BufferGeometry();
@@ -493,9 +515,12 @@ export class TerrainSandboxEngine {
     rainGeo.setAttribute('position', new THREE.BufferAttribute(rainPos, 3));
     const rainMat = new THREE.PointsMaterial({
       color: 0xbae6fd,
-      size: 0.16,
+      size: 0.11,
+      map: this.particleTex,
       transparent: true,
-      opacity: 0.55,
+      opacity: 0.42,
+      alphaTest: 0.01,
+      depthWrite: false,
     });
     this.rainPoints = new THREE.Points(rainGeo, rainMat);
     this.rainPoints.frustumCulled = false;
@@ -569,18 +594,21 @@ export class TerrainSandboxEngine {
       if (isNight) {
         this.scene.background = new THREE.Color(0x090d16);
         this.sunLight.color.setHex(0x60a5fa);
-        this.sunLight.intensity = 1.1;
+        this.sunLight.intensity = 1.05;
         this.activeFog.color.setHex(0x0f172a);
+        this.puddleMat.color.setHex(0x334155);
       } else if (isGolden) {
         this.scene.background = new THREE.Color(0x4a3525);
         this.sunLight.color.setHex(0xffb86c);
-        this.sunLight.intensity = 2.9;
+        this.sunLight.intensity = 2.05;
         this.activeFog.color.setHex(0xc98a55);
+        this.puddleMat.color.setHex(0x9a7b5c);
       } else {
         this.scene.background = new THREE.Color(0x385878);
         this.sunLight.color.setHex(0xfffbeb);
-        this.sunLight.intensity = 2.4;
+        this.sunLight.intensity = 1.75;
         this.activeFog.color.setHex(0x94a3b8);
+        this.puddleMat.color.setHex(0x6488a8);
       }
     }
 
@@ -627,24 +655,25 @@ export class TerrainSandboxEngine {
     this.activeFog.density = L.volumetricFog
       ? 0.001 + (cfg.weather.fogDensity / 100) * 0.015
       : 0;
-    this.scene.fog = L.volumetricFog ? this.activeFog : null;
-    this.godRayGroup.visible = L.volumetricFog && cfg.effects.godRays && !isNight;
+    this.scene.fog = L.volumetricFog && !cfg.debug.normalMapPass ? this.activeFog : null;
+    this.godRayGroup.visible = L.volumetricFog && cfg.effects.godRays && !isNight && !cfg.debug.normalMapPass;
 
-    // 10. Emissive Bloom
-    const bloomOn = L.emissiveBloom && cfg.effects.bloom;
+    // 10. Emissive Bloom (clamped to prevent white/yellow glare)
+    const bloomOn = L.emissiveBloom && cfg.effects.bloom && !cfg.debug.normalMapPass;
     this.bloomPass.strength = bloomOn
       ? cfg.renderStyle === 'synthwave'
-        ? 0.72
-        : 0.42
+        ? 0.48
+        : 0.22
       : 0;
     for (const tl of this.vehicle.taillights) {
-      (tl.material as THREE.MeshStandardMaterial).emissiveIntensity = L.emissiveBloom ? 3.2 : 0.6;
+      (tl.material as THREE.MeshStandardMaterial).emissiveIntensity = L.emissiveBloom ? 2.2 : 0.6;
     }
 
     // 11. ACES Tone Mapping
     this.renderer.toneMapping = L.acesToneMapping
       ? THREE.ACESFilmicToneMapping
       : THREE.NoToneMapping;
+    this.renderer.toneMappingExposure = L.acesToneMapping ? 0.92 : 0.85;
 
     this.rainPoints.visible = cfg.weather.rainIntensity > 5;
 
@@ -658,6 +687,9 @@ export class TerrainSandboxEngine {
     this.terrainWireOverlay.visible = cfg.debug.showWireframe;
     this.debugGroup.visible = cfg.debug.physicsVectors;
     this.scene.overrideMaterial = cfg.debug.normalMapPass ? this.normalMat : null;
+    if (cfg.debug.normalMapPass) {
+      this.renderer.render(this.scene, this.camera);
+    }
   }
 
   private applyRenderStyle(style: RenderStyle) {
@@ -672,7 +704,7 @@ export class TerrainSandboxEngine {
     this.renderer.domElement.style.imageRendering = 'auto';
     this.terrainMat.wireframe = false;
     this.terrainMat.flatShading = false;
-    this.bloomPass.strength = this.config.effects.bloom ? 0.38 : 0;
+    this.bloomPass.strength = this.config.effects.bloom && this.config.layers.emissiveBloom ? 0.22 : 0;
 
     if (style === 'psx') {
       this.renderer.setPixelRatio(0.32);
@@ -682,14 +714,14 @@ export class TerrainSandboxEngine {
       this.terrainMat.flatShading = true;
     } else if (style === 'wireframe') {
       this.scene.background = new THREE.Color(0x071426);
-      (this.scene.fog as THREE.FogExp2).color.setHex(0x071426);
+      this.activeFog.color.setHex(0x071426);
       this.terrainMat.wireframe = true;
     } else if (style === 'synthwave') {
       this.scene.background = new THREE.Color(0x160829);
-      (this.scene.fog as THREE.FogExp2).color.setHex(0x2e0854);
+      this.activeFog.color.setHex(0x2e0854);
       this.terrainWireOverlay.visible = true;
       this.wireframeOverlayMat.color.setHex(0xf43f5e);
-      this.bloomPass.strength = this.config.effects.bloom ? 0.72 : 0.35;
+      this.bloomPass.strength = this.config.effects.bloom && this.config.layers.emissiveBloom ? 0.48 : 0.2;
     } else {
       this.wireframeOverlayMat.color.setHex(0x38bdf8);
     }
@@ -1019,6 +1051,7 @@ export class TerrainSandboxEngine {
       if (splitX < w) {
         this.renderer.setScissor(splitX, 0, w - splitX, h);
         if (
+          !this.config.debug.normalMapPass &&
           this.config.renderStyle !== 'psx' &&
           ((this.config.layers.emissiveBloom && this.config.effects.bloom) ||
             this.config.renderStyle === 'synthwave')
@@ -1031,6 +1064,7 @@ export class TerrainSandboxEngine {
 
       this.renderer.setScissorTest(false);
     } else if (
+      !this.config.debug.normalMapPass &&
       this.config.renderStyle !== 'psx' &&
       ((this.config.layers.emissiveBloom && this.config.effects.bloom) ||
         this.config.renderStyle === 'synthwave')

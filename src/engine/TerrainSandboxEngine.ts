@@ -81,6 +81,23 @@ export class TerrainSandboxEngine {
   private touchDragging = false;
   private touchStartX = 0;
   private touchSteer = 0;
+  private nitroButtonActive = false;
+  private currentFovOffset = 0;
+  private currentCamBank = 0;
+
+  // Nitro flames, volumetric dust puffs & skid marks
+  private nitroFlames: THREE.Mesh[] = [];
+  private dustPool: {
+    sprite: THREE.Sprite;
+    vx: number;
+    vy: number;
+    vz: number;
+    life: number;
+    maxLife: number;
+  }[] = [];
+  private skidMeshes: THREE.Mesh[] = [];
+  private skidIndex = 0;
+  private skidTimer = 0;
 
   // Camera smoothing
   private camPos = new THREE.Vector3();
@@ -193,6 +210,7 @@ export class TerrainSandboxEngine {
     this.buildEnvironmentProps();
     this.buildGodRays();
     this.buildParticles();
+    this.buildDustAndSkids();
     this.buildDebugVectors();
     this.spawnVehicle(this.config.vehicle);
 
@@ -706,6 +724,37 @@ export class TerrainSandboxEngine {
     this.scene.add(this.rainPoints);
   }
 
+  private buildDustAndSkids() {
+    for (let i = 0; i < 36; i++) {
+      const mat = new THREE.SpriteMaterial({
+        map: this.particleTex,
+        color: 0x8c6239,
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+      });
+      const sprite = new THREE.Sprite(mat);
+      sprite.visible = false;
+      this.scene.add(sprite);
+      this.dustPool.push({ sprite, vx: 0, vy: 0, vz: 0, life: 1, maxLife: 1 });
+    }
+
+    const skidGeo = new THREE.PlaneGeometry(0.38, 1.35);
+    skidGeo.rotateX(-Math.PI / 2);
+    for (let i = 0; i < 80; i++) {
+      const skidMat = new THREE.MeshBasicMaterial({
+        color: 0x0f172a,
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+      });
+      const mesh = new THREE.Mesh(skidGeo, skidMat);
+      mesh.visible = false;
+      this.scene.add(mesh);
+      this.skidMeshes.push(mesh);
+    }
+  }
+
   private buildDebugVectors() {
     this.velArrow = new THREE.ArrowHelper(
       new THREE.Vector3(0, 0, 1),
@@ -782,12 +831,19 @@ export class TerrainSandboxEngine {
     this.contactShadowMesh.position.y = 0.06;
     this.vehicle.group.add(this.contactShadowMesh);
 
-    // Attach lightweight additive bloom halos to taillights (zero mobile black-screen risk)
+    // Attach lightweight additive bloom halos to taillights & Nitro exhaust flames
     for (const s of this.bloomSprites) {
       s.parent?.remove(s);
       (s.material as THREE.SpriteMaterial).dispose();
     }
     this.bloomSprites = [];
+    for (const f of this.nitroFlames) {
+      f.parent?.remove(f);
+      f.geometry.dispose();
+      (f.material as THREE.Material).dispose();
+    }
+    this.nitroFlames = [];
+
     for (const tl of this.vehicle.taillights) {
       const haloMat = new THREE.SpriteMaterial({
         map: this.particleTex,
@@ -801,6 +857,23 @@ export class TerrainSandboxEngine {
       halo.scale.set(0.95, 0.55, 1);
       tl.add(halo);
       this.bloomSprites.push(halo);
+    }
+
+    for (const tip of this.vehicle.exhaustTips) {
+      const flameGeo = new THREE.ConeGeometry(0.14, 0.95, 8);
+      flameGeo.rotateX(-Math.PI / 2);
+      const flameMat = new THREE.MeshBasicMaterial({
+        color: 0x38bdf8,
+        transparent: true,
+        opacity: 0.9,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const flame = new THREE.Mesh(flameGeo, flameMat);
+      flame.position.copy(tip).add(new THREE.Vector3(0, 0, -0.45));
+      flame.visible = false;
+      this.vehicle.chassis.add(flame);
+      this.nitroFlames.push(flame);
     }
 
     this.applyVehicleStyle(this.config.renderStyle);
@@ -973,6 +1046,10 @@ export class TerrainSandboxEngine {
     }
 
     colorAttr.needsUpdate = true;
+  }
+
+  public setNitro(active: boolean) {
+    this.nitroButtonActive = active;
   }
 
   public updateConfig(next: SandboxConfig) {
@@ -1148,6 +1225,77 @@ export class TerrainSandboxEngine {
 
   private emitParticles(dt: number, pos: THREE.Vector3, forward: THREE.Vector3, biome: BiomeType) {
     const speedFactor = Math.min(1.5, Math.abs(this.speed) / 25);
+    const windDriftX = (this.config.weather.windSpeed / 100) * 3.5;
+
+    // Volumetric expanding dust puffs behind rear tires
+    const dustColor =
+      biome === 'snow'
+        ? 0xe2e8f0
+        : biome === 'asphalt'
+        ? 0x475569
+        : biome === 'desert'
+        ? 0xd49b57
+        : 0x8c6239;
+
+    if (speedFactor > 0.25 && Math.random() < 0.75) {
+      const slot = this.dustPool.find((d) => !d.sprite.visible);
+      if (slot) {
+        const side = Math.random() > 0.5 ? 0.92 : -0.92;
+        const rear = new THREE.Vector3(side, 0.35, -1.35)
+          .applyQuaternion(this.vehicle.group.quaternion)
+          .add(pos);
+        slot.sprite.position.copy(rear);
+        slot.sprite.scale.setScalar(0.65);
+        (slot.sprite.material as THREE.SpriteMaterial).color.setHex(dustColor);
+        (slot.sprite.material as THREE.SpriteMaterial).opacity = 0.36;
+        slot.sprite.visible = true;
+        slot.vx = -forward.x * 1.5 + windDriftX + (Math.random() - 0.5) * 1.2;
+        slot.vy = 0.9 + Math.random() * 0.8;
+        slot.vz = -forward.z * 1.5 + (Math.random() - 0.5) * 1.2;
+        slot.life = 0;
+        slot.maxLife = 0.95;
+      }
+    }
+
+    for (const d of this.dustPool) {
+      if (!d.sprite.visible) continue;
+      d.life += dt;
+      if (d.life >= d.maxLife) {
+        d.sprite.visible = false;
+        continue;
+      }
+      const p = d.life / d.maxLife;
+      d.sprite.position.x += d.vx * dt;
+      d.sprite.position.y += d.vy * dt;
+      d.sprite.position.z += d.vz * dt;
+      d.sprite.scale.setScalar(0.65 + p * 2.5);
+      (d.sprite.material as THREE.SpriteMaterial).opacity = 0.34 * (1 - p);
+    }
+
+    // Skid marks / tire tracks behind rear wheels
+    this.skidTimer += dt;
+    if (speedFactor > 0.3 && this.skidTimer >= 0.045) {
+      this.skidTimer = 0;
+      for (const side of [-0.92, 0.92]) {
+        const skid = this.skidMeshes[this.skidIndex % this.skidMeshes.length];
+        this.skidIndex++;
+        const rear = new THREE.Vector3(side, 0, -1.25)
+          .applyQuaternion(this.vehicle.group.quaternion)
+          .add(pos);
+        const groundY = this.getHeightAt(rear.x, rear.z);
+        skid.position.set(rear.x, groundY + 0.05, rear.z);
+        skid.rotation.set(0, Math.atan2(forward.x, forward.z), 0);
+        (skid.material as THREE.MeshBasicMaterial).opacity =
+          biome === 'asphalt' ? 0.32 : 0.22;
+        skid.visible = true;
+      }
+    }
+    for (const skid of this.skidMeshes) {
+      if (!skid.visible) continue;
+      const mat = skid.material as THREE.MeshBasicMaterial;
+      mat.opacity -= dt * 0.09;
+      if (mat.opacity <= 0.01) skid.visible = false;
+    }
 
     // Exhaust smoke
     if (Math.random() < 0.75) {
@@ -1252,7 +1400,7 @@ export class TerrainSandboxEngine {
     this.smokePoints.geometry.attributes.position.needsUpdate = true;
   }
 
-  private updateCamera(dt: number, pos: THREE.Vector3, forward: THREE.Vector3) {
+  private updateCamera(dt: number, pos: THREE.Vector3, forward: THREE.Vector3, nitroActive: boolean) {
     const mode: CameraMode = this.config.cameraMode;
     const desiredPos = new THREE.Vector3();
     // On mobile portrait, bias look target slightly lower so the car sits in the upper visible 65% above the dock
@@ -1261,10 +1409,14 @@ export class TerrainSandboxEngine {
       .copy(pos)
       .add(new THREE.Vector3(0, 1.3 + mobileYBias, 0));
 
+    // Smooth camera lateral lag on turns
+    const rightVec = new THREE.Vector3(-forward.z, 0, forward.x);
+
     if (mode === 'chase') {
       desiredPos
         .copy(pos)
         .addScaledVector(forward, this.isMobile ? -8.4 : -7.2)
+        .addScaledVector(rightVec, -this.steerAngle * 1.4)
         .add(new THREE.Vector3(0, this.isMobile ? 3.5 : 3.1, 0));
       desiredLook.addScaledVector(forward, 5.5);
     } else if (mode === 'drone') {
@@ -1308,8 +1460,27 @@ export class TerrainSandboxEngine {
       }
     }
 
+    // Dynamic Nitro FOV (+10 deg) & subtle speed shake
+    const baseFov = this.isMobile ? 70 : 62;
+    const targetFovOffset = nitroActive ? 10 : 0;
+    this.currentFovOffset += (targetFovOffset - this.currentFovOffset) * Math.min(1, 6 * dt);
+    if (Math.abs(this.camera.fov - (baseFov + this.currentFovOffset)) > 0.05) {
+      this.camera.fov = baseFov + this.currentFovOffset;
+      this.camera.updateProjectionMatrix();
+    }
+
     this.camera.position.copy(this.camPos);
+    if (nitroActive) {
+      const t = performance.now() * 0.045;
+      this.camera.position.x += Math.sin(t * 1.7) * 0.07;
+      this.camera.position.y += Math.cos(t * 2.3) * 0.05;
+    }
     this.camera.lookAt(this.camTarget);
+
+    // Smooth camera banking on turns
+    const targetBank = mode === 'chase' || mode === 'cockpit' ? -this.steerAngle * 0.08 : 0;
+    this.currentCamBank += (targetBank - this.currentCamBank) * Math.min(1, 8 * dt);
+    this.camera.rotateZ(this.currentCamBank);
   }
 
   private animate = () => {
@@ -1327,20 +1498,35 @@ export class TerrainSandboxEngine {
       this.fpsAccum = 0;
     }
 
-    // Driving input (WASD / Arrows + Touch Drag Steering)
+    // Driving input (WASD / Arrows + Shift Nitro + Touch Drag Steering)
     const accel = this.keys['KeyW'] || this.keys['ArrowUp'];
     const brake = this.keys['KeyS'] || this.keys['ArrowDown'];
     const left = this.keys['KeyA'] || this.keys['ArrowLeft'];
     const right = this.keys['KeyD'] || this.keys['ArrowRight'];
+    const nitroActive =
+      this.nitroButtonActive || this.keys['ShiftLeft'] || this.keys['ShiftRight'];
 
-    if (accel || brake || left || right || Math.abs(this.touchSteer) > 0.02) {
+    for (let i = 0; i < this.nitroFlames.length; i++) {
+      const flame = this.nitroFlames[i];
+      flame.visible = nitroActive;
+      if (nitroActive) {
+        const flicker = 0.85 + Math.sin(now * 0.06 + i) * 0.35;
+        flame.scale.set(1, 1, flicker);
+        (flame.material as THREE.MeshBasicMaterial).color.setHex(
+          Math.sin(now * 0.04 + i) > 0 ? 0x38bdf8 : 0xf97316
+        );
+      }
+    }
+
+    if (accel || brake || left || right || nitroActive || Math.abs(this.touchSteer) > 0.02) {
       this.manualOverrideTimer = 4.0;
     } else {
       this.manualOverrideTimer = Math.max(0, this.manualOverrideTimer - dt);
     }
 
     if (this.manualOverrideTimer > 0) {
-      if (accel) this.speed = Math.min(44, this.speed + 24 * dt);
+      if (nitroActive) this.speed = Math.min(54, this.speed + 38 * dt);
+      else if (accel) this.speed = Math.min(44, this.speed + 24 * dt);
       else if (brake) this.speed = Math.max(-12, this.speed - 30 * dt);
       else if (Math.abs(this.touchSteer) > 0.02) this.speed += (31.1 - this.speed) * 2.0 * dt;
       else this.speed *= 1 - 0.6 * dt;
@@ -1438,7 +1624,7 @@ export class TerrainSandboxEngine {
       this.fwdArrow.setDirection(forward);
     }
 
-    this.updateCamera(dt, pos, forward);
+    this.updateCamera(dt, pos, forward, nitroActive);
 
     if (this.config.compareWipe) {
       const w = this.container.clientWidth || window.innerWidth;

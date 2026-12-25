@@ -281,7 +281,10 @@ export function App() {
             onGeneratePrompt={() => setPromptOpen(true)}
             onCopyUrl={handleCopyUrl}
           />
-          <BottomHud telemetry={syncedTelemetry} />
+          <BottomHud
+            telemetry={syncedTelemetry}
+            onNitroChange={(active) => engineRef.current?.setNitro(active)}
+          />
         </div>
       </div>
 

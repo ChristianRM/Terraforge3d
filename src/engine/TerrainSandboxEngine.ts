@@ -298,7 +298,9 @@ export class TerrainSandboxEngine {
       pos.setY(i, y);
 
       noiseVals[i] =
-        (Math.sin(x * 0.65) * Math.cos(z * 0.65) + Math.sin((x + z) * 1.3)) * 0.045;
+        (Math.sin(x * 0.09 + Math.cos(z * 0.07)) +
+          Math.cos(z * 0.11 - Math.sin(x * 0.08))) *
+        0.028;
     }
 
     this.terrainNoiseValues = noiseVals;
@@ -325,21 +327,24 @@ export class TerrainSandboxEngine {
     for (let y = 0; y < texSize; y++) {
       for (let x = 0; x < texSize; x++) {
         const idx = y * texSize + x;
-        // Seamless periodic frequencies so tile boundaries never show grid seams
+        // Smooth domain-warped periodic noise (zero axis-aligned grid/moire)
+        const wx = x + Math.sin(y * tau * 3) * 42;
+        const wy = y + Math.cos(x * tau * 3) * 42;
         const grain =
-          Math.sin(x * tau * 12) * Math.cos(y * tau * 12) * 0.28 +
-          Math.sin(x * tau * 28 + y * tau * 20) * 0.18 +
-          (Math.random() - 0.5) * 0.16;
+          Math.sin(wx * tau * 4 + Math.cos(wy * tau * 5)) * 0.22 +
+          Math.cos(wy * tau * 7 - Math.sin(wx * tau * 6)) * 0.16 +
+          Math.sin((wx + wy) * tau * 11) * 0.08 +
+          (Math.random() - 0.5) * 0.1;
         hField[idx] = grain;
 
-        const baseShade = 224 + Math.round(grain * 24);
+        const baseShade = 228 + Math.round(grain * 18);
         const p = idx * 4;
-        aImg.data[p] = THREE.MathUtils.clamp(baseShade, 170, 255);
-        aImg.data[p + 1] = THREE.MathUtils.clamp(baseShade - 2, 168, 255);
-        aImg.data[p + 2] = THREE.MathUtils.clamp(baseShade - 5, 164, 255);
+        aImg.data[p] = THREE.MathUtils.clamp(baseShade, 180, 255);
+        aImg.data[p + 1] = THREE.MathUtils.clamp(baseShade - 2, 178, 255);
+        aImg.data[p + 2] = THREE.MathUtils.clamp(baseShade - 4, 174, 255);
         aImg.data[p + 3] = 255;
 
-        const roughVal = THREE.MathUtils.clamp(175 + Math.round(grain * 45), 95, 240);
+        const roughVal = THREE.MathUtils.clamp(180 + Math.round(grain * 35), 110, 235);
         rImg.data[p] = roughVal;
         rImg.data[p + 1] = roughVal;
         rImg.data[p + 2] = roughVal;
@@ -375,7 +380,8 @@ export class TerrainSandboxEngine {
       const tex = new THREE.CanvasTexture(canvas);
       tex.wrapS = THREE.RepeatWrapping;
       tex.wrapT = THREE.RepeatWrapping;
-      tex.repeat.set(10, 10);
+      tex.repeat.set(6, 6);
+      tex.generateMipmaps = true;
       tex.minFilter = THREE.LinearMipmapLinearFilter;
       tex.magFilter = THREE.LinearFilter;
       tex.anisotropy = maxAniso;
@@ -880,6 +886,7 @@ export class TerrainSandboxEngine {
       flame.userData.isHelper = true;
       flame.position.copy(tip).add(new THREE.Vector3(0, 0, -0.45));
       flame.visible = false;
+      flame.scale.set(0, 0, 0);
       this.vehicle.chassis.add(flame);
       this.nitroFlames.push(flame);
     }
@@ -1263,7 +1270,7 @@ export class TerrainSandboxEngine {
     // 4. Debug tools
     this.vehicle.colliderHelper.visible = cfg.debug.showColliders;
     for (const h of this.colliderHelpers) h.visible = cfg.debug.showColliders;
-    this.terrainWireOverlay.visible = cfg.debug.showWireframe;
+    this.terrainWireOverlay.visible = cfg.debug.showWireframe || cfg.renderStyle === 'synthwave';
     this.debugGroup.visible = cfg.debug.physicsVectors;
     this.scene.overrideMaterial = cfg.debug.normalMapPass ? this.normalMat : null;
     if (cfg.debug.normalMapPass) {
@@ -1612,6 +1619,8 @@ export class TerrainSandboxEngine {
         (flame.material as THREE.MeshBasicMaterial).color.setHex(
           Math.sin(now * 0.04 + i) > 0 ? 0x38bdf8 : 0xf97316
         );
+      } else {
+        flame.scale.set(0, 0, 0);
       }
     }
 

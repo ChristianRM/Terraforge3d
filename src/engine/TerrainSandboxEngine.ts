@@ -44,6 +44,7 @@ export class TerrainSandboxEngine {
   private terrainMat!: THREE.MeshStandardMaterial;
   private terrainNoiseValues!: Float32Array;
   private currentPaintedBiomeKey = '';
+  private currentAppliedStyle: RenderStyle | null = null;
   private terrainBumpTex!: THREE.CanvasTexture;
   private particleTex!: THREE.CanvasTexture;
   private waterMesh!: THREE.Mesh;
@@ -869,22 +870,27 @@ export class TerrainSandboxEngine {
   }
 
   private applyRenderStyle(style: RenderStyle) {
-    const w = this.container.clientWidth || window.innerWidth;
-    const h = this.container.clientHeight || window.innerHeight;
+    const prevStyle = this.currentAppliedStyle;
+    this.currentAppliedStyle = style;
 
-    // Reset PSX pixelation by default
-    const targetRatio = this.isMobile
-      ? Math.min(window.devicePixelRatio, 1.35)
-      : Math.min(window.devicePixelRatio, 2);
-    this.renderer.setPixelRatio(targetRatio);
-    this.renderer.domElement.style.imageRendering = 'auto';
+    // Only resize/change pixelRatio when entering or leaving PSX pixelated mode
+    if (style === 'psx' || prevStyle === 'psx') {
+      const w = this.container.clientWidth || window.innerWidth;
+      const h = this.container.clientHeight || window.innerHeight;
+      const targetRatio =
+        style === 'psx'
+          ? 0.32
+          : this.isMobile
+          ? Math.min(window.devicePixelRatio, 1.35)
+          : Math.min(window.devicePixelRatio, 2);
+      this.renderer.setPixelRatio(targetRatio);
+      this.renderer.domElement.style.imageRendering = style === 'psx' ? 'pixelated' : 'auto';
+      this.renderer.setSize(w, h, false);
+    }
+
     this.terrainMat.wireframe = false;
     this.terrainMat.flatShading = false;
-    if (style === 'psx') {
-      this.renderer.setPixelRatio(0.32);
-      this.renderer.domElement.style.imageRendering = 'pixelated';
-      this.terrainMat.flatShading = true;
-    } else if (style === 'lowpoly') {
+    if (style === 'psx' || style === 'lowpoly') {
       this.terrainMat.flatShading = true;
     } else if (style === 'wireframe') {
       this.scene.background = new THREE.Color(0x071426);
@@ -901,7 +907,6 @@ export class TerrainSandboxEngine {
 
     this.terrainMat.needsUpdate = true;
     this.applyVehicleStyle(style);
-    this.renderer.setSize(w, h, false);
   }
 
   private emitParticles(dt: number, pos: THREE.Vector3, forward: THREE.Vector3, biome: BiomeType) {

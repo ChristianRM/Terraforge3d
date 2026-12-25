@@ -143,6 +143,9 @@ export function App() {
 
   useEffect(() => {
     engineRef.current?.updateConfig(config);
+  }, [config]);
+
+  useEffect(() => {
     try {
       const encoded = btoa(JSON.stringify(config));
       const nextHash = `#cfg=${encoded}`;

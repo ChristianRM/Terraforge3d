@@ -42,8 +42,8 @@ export class TerrainSandboxEngine {
 
   private terrainMesh!: THREE.Mesh;
   private terrainMat!: THREE.MeshStandardMaterial;
-  private terrainBaseColors!: Float32Array;
-  private terrainNoisyColors!: Float32Array;
+  private terrainNoiseValues!: Float32Array;
+  private currentPaintedBiomeKey = '';
   private terrainBumpTex!: THREE.CanvasTexture;
   private particleTex!: THREE.CanvasTexture;
   private waterMesh!: THREE.Mesh;
@@ -249,8 +249,8 @@ export class TerrainSandboxEngine {
     geo.rotateX(-Math.PI / 2);
 
     const pos = geo.attributes.position;
-    const noisyColors = new Float32Array(pos.count * 3);
-    const baseColors = new Float32Array(pos.count * 3);
+    const noiseVals = new Float32Array(pos.count);
+    const initialColors = new Float32Array(pos.count * 3);
 
     for (let i = 0; i < pos.count; i++) {
       const x = pos.getX(i);
@@ -258,36 +258,12 @@ export class TerrainSandboxEngine {
       const y = this.getHeightAt(x, z);
       pos.setY(i, y);
 
-      const angle = ((Math.atan2(z, x) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
-      const r = Math.sqrt((x / TRACK_RX) ** 2 + (z / TRACK_RZ) ** 2);
-      const onRoad = Math.abs(r - 1.0) < 0.13;
-
-      const c = new THREE.Color();
-      if (angle < Math.PI * 0.5) {
-        c.setHex(onRoad ? 0x4b382a : 0x2f4528);
-        if (angle > Math.PI * 0.36 && onRoad) c.setHex(0x333842);
-      } else if (angle < Math.PI) {
-        c.setHex(onRoad ? 0x262930 : 0x3b4d2b);
-      } else if (angle < Math.PI * 1.5) {
-        c.setHex(onRoad ? 0xb47b44 : 0xd49b57);
-      } else {
-        c.setHex(onRoad ? 0x94a3b8 : 0xe2e8f0);
-      }
-
-      baseColors[i * 3] = c.r;
-      baseColors[i * 3 + 1] = c.g;
-      baseColors[i * 3 + 2] = c.b;
-
-      // Procedural micro-noise variation
-      const n = (Math.sin(x * 0.65) * Math.cos(z * 0.65) + Math.sin((x + z) * 1.3)) * 0.045;
-      noisyColors[i * 3] = THREE.MathUtils.clamp(c.r + n, 0, 1);
-      noisyColors[i * 3 + 1] = THREE.MathUtils.clamp(c.g + n, 0, 1);
-      noisyColors[i * 3 + 2] = THREE.MathUtils.clamp(c.b + n, 0, 1);
+      noiseVals[i] =
+        (Math.sin(x * 0.65) * Math.cos(z * 0.65) + Math.sin((x + z) * 1.3)) * 0.045;
     }
 
-    this.terrainBaseColors = baseColors;
-    this.terrainNoisyColors = noisyColors;
-    geo.setAttribute('color', new THREE.BufferAttribute(noisyColors.slice(), 3));
+    this.terrainNoiseValues = noiseVals;
+    geo.setAttribute('color', new THREE.BufferAttribute(initialColors, 3));
     geo.computeVertexNormals();
 
     // Procedural bump/normal texture for surface cracks & bumps
@@ -726,17 +702,58 @@ export class TerrainSandboxEngine {
     });
   }
 
+  private paintTerrainColors(cfg: SandboxConfig) {
+    const key = `${cfg.autoTransition ? 'loop' : cfg.biome}_${cfg.layers.proceduralNoise}`;
+    if (key === this.currentPaintedBiomeKey) return;
+    this.currentPaintedBiomeKey = key;
+
+    const geo = this.terrainMesh.geometry;
+    const pos = geo.attributes.position;
+    const colorAttr = geo.attributes.color as THREE.BufferAttribute;
+    const arr = colorAttr.array as Float32Array;
+    const c = new THREE.Color();
+
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i);
+      const z = pos.getZ(i);
+      const angle = ((Math.atan2(z, x) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+      const r = Math.sqrt((x / TRACK_RX) ** 2 + (z / TRACK_RZ) ** 2);
+      const onRoad = Math.abs(r - 1.0) < 0.13;
+
+      const b: BiomeType = cfg.autoTransition
+        ? angle < Math.PI * 0.5
+          ? 'mud'
+          : angle < Math.PI
+          ? 'asphalt'
+          : angle < Math.PI * 1.5
+          ? 'desert'
+          : 'snow'
+        : cfg.biome;
+
+      if (b === 'mud') {
+        c.setHex(onRoad ? 0x4b382a : 0x2f4528);
+      } else if (b === 'asphalt') {
+        c.setHex(onRoad ? 0x262930 : 0x3b4d2b);
+      } else if (b === 'desert') {
+        c.setHex(onRoad ? 0xb47b44 : 0xd49b57);
+      } else {
+        c.setHex(onRoad ? 0x94a3b8 : 0xe2e8f0);
+      }
+
+      const n = cfg.layers.proceduralNoise ? this.terrainNoiseValues[i] : 0;
+      arr[i * 3] = THREE.MathUtils.clamp(c.r + n, 0, 1);
+      arr[i * 3 + 1] = THREE.MathUtils.clamp(c.g + n, 0, 1);
+      arr[i * 3 + 2] = THREE.MathUtils.clamp(c.b + n, 0, 1);
+    }
+
+    colorAttr.needsUpdate = true;
+  }
+
   public updateConfig(next: SandboxConfig) {
-    const prev = this.config;
     this.config = structuredClone(next);
 
     if (next.vehicle !== this.currentVehicleType) {
       this.spawnVehicle(next.vehicle);
-    }
-
-    if (prev.biome !== next.biome) {
-      const idx = BIOME_ORDER.indexOf(next.biome);
-      this.trackAngle = idx * (Math.PI * 0.5) + 0.14;
     }
 
     this.applyConfig(next);
@@ -780,12 +797,8 @@ export class TerrainSandboxEngine {
     // 2b. Apply 11 Deconstruct Render Layers
     const L = cfg.layers;
 
-    // 1. Procedural Noise
-    const colorAttr = this.terrainMesh.geometry.attributes.color as THREE.BufferAttribute;
-    (colorAttr.array as Float32Array).set(
-      L.proceduralNoise ? this.terrainNoisyColors : this.terrainBaseColors
-    );
-    colorAttr.needsUpdate = true;
+    // 1. Procedural Noise & In-Place Biome Terrain Painting (never teleports the car)
+    this.paintTerrainColors(cfg);
 
     // 2. Normal Mapping
     this.terrainMat.bumpMap = L.normalMapping ? this.terrainBumpTex : null;
@@ -1105,20 +1118,9 @@ export class TerrainSandboxEngine {
       this.laneOffset += (Math.sin(this.trackAngle * 3) * 1.4 - this.laneOffset) * 1.5 * dt;
     }
 
-    // Advance along track loop
+    // Advance continuously along the infinite loop (never teleports/resets)
     const angularSpeed = this.speed / ((TRACK_RX + TRACK_RZ) * 0.5);
     this.trackAngle += angularSpeed * dt;
-
-    // Keep car within the manually selected biome when Auto-Transition is paused
-    if (!this.config.autoTransition) {
-      const bIdx = BIOME_ORDER.indexOf(this.config.biome);
-      const minA = bIdx * (Math.PI * 0.5) + 0.06;
-      const maxA = (bIdx + 1) * (Math.PI * 0.5) - 0.06;
-      const norm = ((this.trackAngle % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
-      if (norm < minA || norm > maxA) {
-        this.trackAngle = minA;
-      }
-    }
 
     const pos = this.getTrackPoint(this.trackAngle, this.laneOffset);
     const ahead = this.getTrackPoint(this.trackAngle + 0.03, this.laneOffset);
@@ -1173,7 +1175,9 @@ export class TerrainSandboxEngine {
       this.rainPoints.geometry.attributes.position.needsUpdate = true;
     }
 
-    const currentBiome = this.getBiomeAtAngle(this.trackAngle);
+    const currentBiome = this.config.autoTransition
+      ? this.getBiomeAtAngle(this.trackAngle)
+      : this.config.biome;
     const nextIdx = (BIOME_ORDER.indexOf(currentBiome) + 1) % BIOME_ORDER.length;
     const upcomingBiome = BIOME_ORDER[nextIdx];
 

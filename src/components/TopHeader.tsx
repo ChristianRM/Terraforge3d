@@ -15,13 +15,13 @@ export const TopHeader: React.FC<TopHeaderProps> = ({ telemetry }) => {
       {/* Top Left: GitHub Navigation + Live Telemetry */}
       <div className="flex flex-wrap items-center gap-3">
         <a
-          href="https://github.com/terrain-shader-sandbox"
+          href="https://github.com/ChristianRM/Terraforge3d"
           target="_blank"
           rel="noreferrer"
           className="flex items-center gap-2 rounded-lg border border-white/10 bg-white/5 px-2.5 py-1 text-xs font-medium text-slate-200 transition hover:border-amber-400/50 hover:text-white"
         >
           <Github className="h-4 w-4 text-white" />
-          <span className="font-mono-tech tracking-tight">github.com/terrain-shader-sandbox</span>
+          <span className="font-mono-tech tracking-tight">github.com/ChristianRM/Terraforge3d</span>
         </a>
 
         <div className="flex items-center gap-1.5">

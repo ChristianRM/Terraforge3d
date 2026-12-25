@@ -157,7 +157,7 @@ export const RightPanel: React.FC<RightPanelProps> = ({ config, onChange }) => {
       {/* Bottom CTA & Drive Hint */}
       <div className="mt-1 flex flex-col items-center gap-1.5">
         <a
-          href="https://github.com/terrain-shader-sandbox"
+          href="https://github.com/ChristianRM/Terraforge3d"
           target="_blank"
           rel="noreferrer"
           className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-white/15 bg-white/10 px-3 py-1.5 font-mono-tech text-[10px] font-bold text-white transition hover:border-amber-400/50 hover:bg-white/15"

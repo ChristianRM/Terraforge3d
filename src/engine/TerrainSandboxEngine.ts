@@ -63,6 +63,8 @@ export class TerrainSandboxEngine {
 
   private vehicle!: BuiltVehicle;
   private currentVehicleType: VehicleType = 'buggy';
+  private tempVehicleMaterials: THREE.Material[] = [];
+  private tempVehicleEdges: THREE.LineSegments[] = [];
 
   private config: SandboxConfig;
   private onTelemetry: (data: TelemetryData) => void;
@@ -568,6 +570,7 @@ export class TerrainSandboxEngine {
   }
 
   private spawnVehicle(type: VehicleType) {
+    this.cleanupVehicleTempResources();
     if (this.vehicle) {
       this.scene.remove(this.vehicle.group);
     }
@@ -580,8 +583,142 @@ export class TerrainSandboxEngine {
       for (const p of this.vehicle.steeringPivots) p.visible = false;
       for (const w of this.vehicle.wheels) w.visible = false;
     }
+
+    // Cache original PBR materials on every mesh (including loaded GLBs)
+    this.vehicle.group.traverse((obj) => {
+      if ((obj as THREE.Mesh).isMesh) {
+        const mesh = obj as THREE.Mesh;
+        if (!mesh.userData.originalMaterial) {
+          mesh.userData.originalMaterial = mesh.material;
+        }
+      }
+    });
+
     this.scene.add(this.vehicle.group);
     this.vehicle.colliderHelper.visible = this.config.debug.showColliders;
+    this.applyVehicleStyle(this.config.renderStyle);
+  }
+
+  private cleanupVehicleTempResources() {
+    for (const edge of this.tempVehicleEdges) {
+      edge.parent?.remove(edge);
+      edge.geometry.dispose();
+      (edge.material as THREE.Material).dispose();
+    }
+    this.tempVehicleEdges = [];
+    for (const mat of this.tempVehicleMaterials) {
+      mat.dispose();
+    }
+    this.tempVehicleMaterials = [];
+  }
+
+  private applyVehicleStyle(style: RenderStyle) {
+    if (!this.vehicle) return;
+    this.cleanupVehicleTempResources();
+
+    const L = this.config.layers;
+    let meshIdx = 0;
+
+    this.vehicle.group.traverse((obj) => {
+      if (!(obj as THREE.Mesh).isMesh) return;
+      const mesh = obj as THREE.Mesh;
+      const orig = mesh.userData.originalMaterial as THREE.Material | THREE.Material[] | undefined;
+      if (!orig) return;
+
+      const baseMat = Array.isArray(orig) ? orig[0] : orig;
+      const std = baseMat as THREE.MeshStandardMaterial;
+      const baseColor = std.color ? std.color.clone() : new THREE.Color(0xcbd5e1);
+      const baseMap = std.map ?? null;
+
+      // Restore smooth texture filtering when not in PSX mode
+      if (baseMap && style !== 'psx') {
+        baseMap.minFilter = THREE.LinearMipmapLinearFilter;
+        baseMap.magFilter = THREE.LinearFilter;
+        baseMap.needsUpdate = true;
+      }
+
+      if (style === 'pbr') {
+        mesh.material = orig;
+        const mats = Array.isArray(orig) ? orig : [orig];
+        for (const m of mats) {
+          const sm = m as THREE.MeshStandardMaterial;
+          if (sm.isMeshStandardMaterial) {
+            sm.envMapIntensity = L.roughnessMap ? 1.0 : 0.15;
+            if (sm.normalMap) {
+              sm.normalScale.set(L.normalMapping ? 1 : 0, L.normalMapping ? 1 : 0);
+            }
+            if (sm.bumpMap) {
+              sm.bumpScale = L.normalMapping ? 0.35 : 0;
+            }
+          }
+        }
+      } else if (style === 'lowpoly') {
+        const lpMat = new THREE.MeshStandardMaterial({
+          color: baseColor,
+          map: baseMap,
+          flatShading: true,
+          roughness: 0.88,
+          metalness: 0.08,
+          emissive: std.emissive ? std.emissive.clone() : new THREE.Color(0x000000),
+          emissiveIntensity: std.emissiveIntensity ?? 0,
+        });
+        mesh.material = lpMat;
+        this.tempVehicleMaterials.push(lpMat);
+      } else if (style === 'toon') {
+        const toonMat = new THREE.MeshToonMaterial({
+          color: baseColor,
+          map: baseMap,
+          emissive: std.emissive ? std.emissive.clone() : new THREE.Color(0x000000),
+          emissiveIntensity: std.emissiveIntensity ?? 0,
+        });
+        mesh.material = toonMat;
+        this.tempVehicleMaterials.push(toonMat);
+      } else if (style === 'psx') {
+        if (baseMap) {
+          baseMap.minFilter = THREE.NearestFilter;
+          baseMap.magFilter = THREE.NearestFilter;
+          baseMap.needsUpdate = true;
+        }
+        const psxMat = new THREE.MeshStandardMaterial({
+          color: baseColor,
+          map: baseMap,
+          flatShading: true,
+          roughness: 0.85,
+          metalness: 0.1,
+          emissive: std.emissive ? std.emissive.clone() : new THREE.Color(0x000000),
+          emissiveIntensity: std.emissiveIntensity ?? 0,
+        });
+        mesh.material = psxMat;
+        this.tempVehicleMaterials.push(psxMat);
+      } else if (style === 'synthwave') {
+        const darkMat = new THREE.MeshStandardMaterial({
+          color: 0x0f0720,
+          roughness: 0.82,
+          metalness: 0.22,
+          emissive: 0x240046,
+          emissiveIntensity: 0.45,
+        });
+        mesh.material = darkMat;
+        this.tempVehicleMaterials.push(darkMat);
+
+        const edgeGeo = new THREE.EdgesGeometry(mesh.geometry, 24);
+        const edgeMat = new THREE.LineBasicMaterial({
+          color: meshIdx % 2 === 0 ? 0xf43f5e : 0x22d3ee,
+        });
+        const edges = new THREE.LineSegments(edgeGeo, edgeMat);
+        mesh.add(edges);
+        this.tempVehicleEdges.push(edges);
+      } else if (style === 'wireframe') {
+        const wireMat = new THREE.MeshBasicMaterial({
+          color: 0x38bdf8,
+          wireframe: true,
+        });
+        mesh.material = wireMat;
+        this.tempVehicleMaterials.push(wireMat);
+      }
+
+      meshIdx++;
+    });
   }
 
   public updateConfig(next: SandboxConfig) {
@@ -750,6 +887,7 @@ export class TerrainSandboxEngine {
     }
 
     this.terrainMat.needsUpdate = true;
+    this.applyVehicleStyle(style);
     this.renderer.setSize(w, h, false);
     this.composer.setSize(w, h);
   }
@@ -906,6 +1044,14 @@ export class TerrainSandboxEngine {
       const lerpFactor = mode === 'cockpit' ? 0.35 : 1 - Math.exp(-7.5 * dt);
       this.camPos.lerp(desiredPos, lerpFactor);
       this.camTarget.lerp(desiredLook, lerpFactor);
+    }
+
+    // Clamp Chase/Drone/Isometric camera above terrain so hills never occlude or clip the view
+    if (mode !== 'cockpit') {
+      const minCamY = this.getHeightAt(this.camPos.x, this.camPos.z) + 1.2;
+      if (this.camPos.y < minCamY) {
+        this.camPos.y = minCamY;
+      }
     }
 
     this.camera.position.copy(this.camPos);
@@ -1173,6 +1319,7 @@ export class TerrainSandboxEngine {
 
   public dispose() {
     cancelAnimationFrame(this.animId);
+    this.cleanupVehicleTempResources();
     window.removeEventListener('resize', this.handleResize);
     window.removeEventListener('keydown', this.handleKeyDown);
     window.removeEventListener('keyup', this.handleKeyUp);

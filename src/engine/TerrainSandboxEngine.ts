@@ -490,12 +490,48 @@ export class TerrainSandboxEngine {
     return geo;
   }
 
+  private createFoliageClusterGeometry(radius: number, height: number, seed: number): THREE.BufferGeometry {
+    const geo = new THREE.IcosahedronGeometry(radius, 1);
+    const pos = geo.attributes.position;
+    const colors = new Float32Array(pos.count * 3);
+    const lowCol = new THREE.Color(0x112613);
+    const highCol = new THREE.Color(0x326233);
+    const c = new THREE.Color();
+
+    for (let i = 0; i < pos.count; i++) {
+      const vx = pos.getX(i);
+      const vy = pos.getY(i);
+      const vz = pos.getZ(i);
+      const taper = THREE.MathUtils.clamp(1.0 - (vy / radius) * 0.45, 0.35, 1.35);
+      const n =
+        Math.sin(vx * 3.1 + seed) * Math.cos(vz * 3.1 - seed) * 0.25 +
+        Math.sin(vy * 4.0 + seed * 1.3) * 0.12;
+      pos.setXYZ(i, vx * taper * (1 + n), vy * (height / radius), vz * taper * (1 + n));
+
+      const t = THREE.MathUtils.clamp((vy / radius) * 0.5 + 0.5 + n * 0.3, 0, 1);
+      c.copy(lowCol).lerp(highCol, t);
+      colors[i * 3] = c.r;
+      colors[i * 3 + 1] = c.g;
+      colors[i * 3 + 2] = c.b;
+    }
+
+    geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    geo.computeVertexNormals();
+    return geo;
+  }
+
   private buildEnvironmentProps() {
     const trunkMat = new THREE.MeshStandardMaterial({ color: 0x3f2a1d, roughness: 0.92 });
-    const pineDarkMat = new THREE.MeshStandardMaterial({ color: 0x152e17, roughness: 0.88, flatShading: true });
-    const pineMidMat = new THREE.MeshStandardMaterial({ color: 0x1e3f20, roughness: 0.85, flatShading: true });
-    const pineTopMat = new THREE.MeshStandardMaterial({ color: 0x2d5a2e, roughness: 0.82, flatShading: true });
-    const snowPineMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.8, flatShading: true });
+    const foliageMat = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.88,
+      flatShading: true,
+    });
+    const snowFoliageMat = new THREE.MeshStandardMaterial({
+      color: 0xcbd5e1,
+      roughness: 0.82,
+      flatShading: true,
+    });
     const cragMat = new THREE.MeshStandardMaterial({
       vertexColors: true,
       roughness: 0.92,
@@ -531,19 +567,19 @@ export class TerrainSandboxEngine {
         trunk.castShadow = true;
         tree.add(trunk);
 
-        const tierMats = [pineDarkMat, pineMidMat, pineTopMat, pineTopMat];
-        for (let tier = 0; tier < 4; tier++) {
+        const foliageVariants = [
+          this.createFoliageClusterGeometry(1.9, 2.1, i * 1.1),
+          this.createFoliageClusterGeometry(1.45, 1.8, i * 2.3),
+          this.createFoliageClusterGeometry(1.0, 1.5, i * 3.7),
+        ];
+        for (let tier = 0; tier < 3; tier++) {
           const mat =
-            biome === 'snow' && tier >= 2 && i % 2 === 0 ? snowPineMat : tierMats[tier];
-          const cone = new THREE.Mesh(
-            new THREE.ConeGeometry(2.15 - tier * 0.42 + (i % 3) * 0.12, 2.8 - tier * 0.32, 6 + (tier % 2)),
-            mat
-          );
-          cone.position.y = 2.3 + tier * 1.28;
-          cone.rotation.y = tier * 0.8 + i * 0.3;
-          cone.rotation.z = ((tier % 2 === 0 ? 1 : -1) * 0.04);
-          cone.castShadow = true;
-          tree.add(cone);
+            biome === 'snow' && tier === 2 && i % 2 === 0 ? snowFoliageMat : foliageMat;
+          const bough = new THREE.Mesh(foliageVariants[tier], mat);
+          bough.position.y = 2.4 + tier * 1.45;
+          bough.rotation.y = tier * 1.1 + i * 0.4;
+          bough.castShadow = true;
+          tree.add(bough);
         }
         tree.position.copy(pt);
         tree.rotation.z = ((i % 5) - 2) * 0.025;
@@ -658,7 +694,7 @@ export class TerrainSandboxEngine {
     const rayMat = new THREE.MeshBasicMaterial({
       color: 0xfde68a,
       transparent: true,
-      opacity: 0.085,
+      opacity: 0.048,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       side: THREE.DoubleSide,
@@ -1105,21 +1141,20 @@ export class TerrainSandboxEngine {
 
     // 2. Weather, Time of Day & Atmospheric Sky Shader
     const t = cfg.weather.timeOfDay / 100; // 0 = night, 0.72 = golden hour, 0.5 = noon
-    const sunElev = Math.sin(t * Math.PI) * 55 + 4;
-    const sunAzim = (t - 0.5) * 140;
-    this.sunOffset.set(sunAzim, sunElev, -55);
-
     const isGolden = t > 0.6 && t < 0.85;
     const isNight = t < 0.2 || t > 0.9;
+    const sunElev = isGolden ? 14 : Math.sin(t * Math.PI) * 52 + 4;
+    const sunAzim = (t - 0.5) * 140;
+    this.sunOffset.set(sunAzim, sunElev, -55);
 
     const showSky = cfg.renderStyle !== 'synthwave' && cfg.renderStyle !== 'wireframe';
     this.sky.visible = showSky;
     if (showSky) {
       const skyUniforms = this.sky.material.uniforms;
-      skyUniforms['turbidity'].value = isGolden ? 9.5 : isNight ? 2.0 : 4.2;
-      skyUniforms['rayleigh'].value = isGolden ? 3.2 : isNight ? 0.45 : 1.6;
-      skyUniforms['mieCoefficient'].value = isGolden ? 0.008 : 0.004;
-      skyUniforms['mieDirectionalG'].value = isGolden ? 0.84 : 0.76;
+      skyUniforms['turbidity'].value = isGolden ? 6.5 : isNight ? 2.0 : 4.2;
+      skyUniforms['rayleigh'].value = isGolden ? 2.2 : isNight ? 0.45 : 1.6;
+      skyUniforms['mieCoefficient'].value = isGolden ? 0.005 : 0.004;
+      skyUniforms['mieDirectionalG'].value = isGolden ? 0.82 : 0.76;
       skyUniforms['sunPosition'].value.copy(this.sunOffset).normalize().multiplyScalar(400);
     }
 
@@ -1132,9 +1167,9 @@ export class TerrainSandboxEngine {
         this.puddleMat.color.setHex(0x334155);
       } else if (isGolden) {
         this.scene.background = new THREE.Color(0x4a3525);
-        this.sunLight.color.setHex(0xffb86c);
-        this.sunLight.intensity = 2.05;
-        this.activeFog.color.setHex(0xc98a55);
+        this.sunLight.color.setHex(0xffb366);
+        this.sunLight.intensity = 2.65;
+        this.activeFog.color.setHex(0xd99b66);
         this.puddleMat.color.setHex(0x9a7b5c);
       } else {
         this.scene.background = new THREE.Color(0x385878);
@@ -1181,9 +1216,9 @@ export class TerrainSandboxEngine {
     // 8. Water Caustics
     this.causticsMesh.visible = L.waterCaustics;
 
-    // 9. Volumetric Fog & God Rays
+    // 9. Volumetric Fog & God Rays (lower density so distant horizon stays readable)
     this.activeFog.density = L.volumetricFog
-      ? 0.0028 + (cfg.weather.fogDensity / 100) * 0.018
+      ? 0.0018 + (cfg.weather.fogDensity / 100) * 0.011
       : 0;
     this.scene.fog = L.volumetricFog && !cfg.debug.normalMapPass ? this.activeFog : null;
     this.godRayGroup.visible = L.volumetricFog && cfg.effects.godRays && !isNight && !cfg.debug.normalMapPass;
@@ -1209,11 +1244,15 @@ export class TerrainSandboxEngine {
         !cfg.debug.normalMapPass;
     }
 
-    // 11. ACES Tone Mapping
+    // 11. ACES Tone Mapping (lower exposure in Golden Hour to prevent washed-out white glare)
     this.renderer.toneMapping = L.acesToneMapping
       ? THREE.ACESFilmicToneMapping
       : THREE.NoToneMapping;
-    this.renderer.toneMappingExposure = L.acesToneMapping ? 0.92 : 0.85;
+    this.renderer.toneMappingExposure = L.acesToneMapping
+      ? isGolden
+        ? 0.86
+        : 0.9
+      : 0.82;
 
     this.rainPoints.visible = cfg.weather.rainIntensity > 5;
 

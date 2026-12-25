@@ -1,9 +1,5 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
-import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import {
   BiomeType,
   CameraMode,
@@ -35,9 +31,8 @@ const TRACK_RZ = 58;
 export class TerrainSandboxEngine {
   private container: HTMLElement;
   private renderer: THREE.WebGLRenderer;
-  private composer: EffectComposer;
-  private bloomPass: UnrealBloomPass;
   private isMobile: boolean;
+  private bloomSprites: THREE.Sprite[] = [];
   private scene: THREE.Scene;
   private camera: THREE.PerspectiveCamera;
 
@@ -156,18 +151,6 @@ export class TerrainSandboxEngine {
     pmrem.dispose();
 
     this.camera = new THREE.PerspectiveCamera(this.isMobile ? 70 : 62, width / height, 0.2, 420);
-
-    // Adaptive Post-Processing Composer (Bloom with high threshold to avoid snow/sky glare)
-    this.composer = new EffectComposer(this.renderer);
-    this.composer.addPass(new RenderPass(this.scene, this.camera));
-    this.bloomPass = new UnrealBloomPass(
-      new THREE.Vector2(width, height),
-      0.22,
-      0.35,
-      0.94
-    );
-    this.composer.addPass(this.bloomPass);
-    this.composer.addPass(new OutputPass());
 
     // Lighting
     this.hemiLight = new THREE.HemisphereLight(0xfde68a, 0x334155, 0.85);
@@ -596,6 +579,28 @@ export class TerrainSandboxEngine {
 
     this.scene.add(this.vehicle.group);
     this.vehicle.colliderHelper.visible = this.config.debug.showColliders;
+
+    // Attach lightweight additive bloom halos to taillights (zero mobile black-screen risk)
+    for (const s of this.bloomSprites) {
+      s.parent?.remove(s);
+      (s.material as THREE.SpriteMaterial).dispose();
+    }
+    this.bloomSprites = [];
+    for (const tl of this.vehicle.taillights) {
+      const haloMat = new THREE.SpriteMaterial({
+        map: this.particleTex,
+        color: 0xff3b1f,
+        transparent: true,
+        opacity: 0.72,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const halo = new THREE.Sprite(haloMat);
+      halo.scale.set(0.95, 0.55, 1);
+      tl.add(halo);
+      this.bloomSprites.push(halo);
+    }
+
     this.applyVehicleStyle(this.config.renderStyle);
   }
 
@@ -818,15 +823,13 @@ export class TerrainSandboxEngine {
     this.scene.fog = L.volumetricFog && !cfg.debug.normalMapPass ? this.activeFog : null;
     this.godRayGroup.visible = L.volumetricFog && cfg.effects.godRays && !isNight && !cfg.debug.normalMapPass;
 
-    // 10. Emissive Bloom (clamped to prevent white/yellow glare)
+    // 10. Emissive Bloom (additive light halos + emissive boost, 100% mobile-safe)
     const bloomOn = L.emissiveBloom && cfg.effects.bloom && !cfg.debug.normalMapPass;
-    this.bloomPass.strength = bloomOn
-      ? cfg.renderStyle === 'synthwave'
-        ? 0.48
-        : 0.22
-      : 0;
+    for (const halo of this.bloomSprites) {
+      halo.visible = bloomOn;
+    }
     for (const tl of this.vehicle.taillights) {
-      (tl.material as THREE.MeshStandardMaterial).emissiveIntensity = L.emissiveBloom ? 2.2 : 0.6;
+      (tl.material as THREE.MeshStandardMaterial).emissiveIntensity = bloomOn ? 2.6 : 0.6;
     }
 
     // 11. ACES Tone Mapping
@@ -864,8 +867,6 @@ export class TerrainSandboxEngine {
     this.renderer.domElement.style.imageRendering = 'auto';
     this.terrainMat.wireframe = false;
     this.terrainMat.flatShading = false;
-    this.bloomPass.strength = this.config.effects.bloom && this.config.layers.emissiveBloom ? 0.22 : 0;
-
     if (style === 'psx') {
       this.renderer.setPixelRatio(0.32);
       this.renderer.domElement.style.imageRendering = 'pixelated';
@@ -881,7 +882,6 @@ export class TerrainSandboxEngine {
       this.activeFog.color.setHex(0x2e0854);
       this.terrainWireOverlay.visible = true;
       this.wireframeOverlayMat.color.setHex(0xf43f5e);
-      this.bloomPass.strength = this.config.effects.bloom && this.config.layers.emissiveBloom ? 0.48 : 0.2;
     } else {
       this.wireframeOverlayMat.color.setHex(0x38bdf8);
     }
@@ -889,7 +889,6 @@ export class TerrainSandboxEngine {
     this.terrainMat.needsUpdate = true;
     this.applyVehicleStyle(style);
     this.renderer.setSize(w, h, false);
-    this.composer.setSize(w, h);
   }
 
   private emitParticles(dt: number, pos: THREE.Vector3, forward: THREE.Vector3, biome: BiomeType) {
@@ -1233,26 +1232,10 @@ export class TerrainSandboxEngine {
       // Right side: Full Active Render Stack
       if (splitX < w) {
         this.renderer.setScissor(splitX, 0, w - splitX, h);
-        if (
-          !this.config.debug.normalMapPass &&
-          this.config.renderStyle !== 'psx' &&
-          ((this.config.layers.emissiveBloom && this.config.effects.bloom) ||
-            this.config.renderStyle === 'synthwave')
-        ) {
-          this.composer.render();
-        } else {
-          this.renderer.render(this.scene, this.camera);
-        }
+        this.renderer.render(this.scene, this.camera);
       }
 
       this.renderer.setScissorTest(false);
-    } else if (
-      !this.config.debug.normalMapPass &&
-      this.config.renderStyle !== 'psx' &&
-      ((this.config.layers.emissiveBloom && this.config.effects.bloom) ||
-        this.config.renderStyle === 'synthwave')
-    ) {
-      this.composer.render();
     } else {
       this.renderer.render(this.scene, this.camera);
     }
@@ -1288,7 +1271,6 @@ export class TerrainSandboxEngine {
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h);
-    this.composer.setSize(w, h);
   };
 
   private handleKeyDown = (e: KeyboardEvent) => {

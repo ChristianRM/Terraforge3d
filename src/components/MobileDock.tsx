@@ -31,7 +31,7 @@ const TABS: { id: MobileTab; label: string }[] = [
 ];
 
 const STYLES: { id: RenderStyle; label: string }[] = [
-  { id: 'pbr', label: 'Photorealistic PBR' },
+  { id: 'pbr', label: 'Clean PBR' },
   { id: 'toon', label: 'Toon / Cel-Shaded' },
   { id: 'lowpoly', label: 'Low-Poly' },
   { id: 'psx', label: 'Retro PSX 32-bit' },

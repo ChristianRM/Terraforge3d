@@ -18,7 +18,7 @@ export const ActiveRecipeBar: React.FC<ActiveRecipeBarProps> = ({
 }) => {
   const pills: { label: string; onClick: () => void; accent?: string }[] = [
     {
-      label: config.renderStyle.toUpperCase(),
+      label: config.renderStyle === 'pbr' ? 'CLEAN PBR' : config.renderStyle.toUpperCase(),
       onClick: () => onJumpToTab?.('styles'),
       accent: 'border-amber-400/50 bg-amber-500/20 text-amber-200',
     },

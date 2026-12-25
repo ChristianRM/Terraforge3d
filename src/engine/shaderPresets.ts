@@ -5,7 +5,7 @@ export const SHADER_STYLE_INFO: Record<
   { label: string; glslSnippet: string }
 > = {
   pbr: {
-    label: 'Photorealistic PBR',
+    label: 'Clean PBR',
     glslSnippet: `// PBR Fragment Shader (Cook-Torrance BRDF)
 uniform float uRoughness;
 uniform float uMetalness;

@@ -9,7 +9,7 @@ Explore 3D render styles, lighting layers, biomes, weather, and camera presets i
 ## ✨ Features
 
 - **1-Click Vibes & Surprise Me:** Instant presets (*Golden Rally*, *Cyberpunk Rain*, *PS1 Rally '98*, *Anime Drift*, *Arctic Recon*).
-- **Render Styles & Lens Filters:** *Photorealistic PBR*, *Toon / Cel-Shaded*, *Low-Poly*, *Retro PSX 32-bit*, *Synthwave / Neon*, *Wireframe / Blueprint*, plus *Cinematic*, *CRT / VHS*, *Noir*, *Night Vision*, and *Thermal* filters.
+- **Render Styles & Lens Filters:** *Clean PBR*, *Toon / Cel-Shaded*, *Low-Poly*, *Retro PSX 32-bit*, *Synthwave / Neon*, *Wireframe / Blueprint*, plus *Cinematic*, *CRT / VHS*, *Noir*, *Night Vision*, and *Thermal* filters.
 - **11 Deconstruct Render Layers:** Toggle *Procedural Noise*, *Normal Mapping*, *Roughness Map*, *Ambient Occlusion*, *Soft Shadows*, *Fresnel Rim Light*, *Planar Reflection*, *Water Caustics*, *Volumetric Fog*, *Emissive Bloom*, and *ACES Tone Mapping* in real time.
 - **Before / After Compare Wipe:** Interactive split-screen divider comparing a raw flat baseline against your active render stack.
 - **4 Biomes, 4 Vehicles & 4 Cameras:** *Mud & River Ford*, *Asphalt Highway*, *Desert Dunes*, *Snowy / Icy Pass*; drive with `W-A-S-D` / Arrow keys or touch-drag steering on mobile.

@@ -54,8 +54,13 @@ test.describe('TerraForge 3D Mobile Smoke & Visual Regression', () => {
     const layersAfter = await page.evaluate(() => window.__TERRAFORGE_STATE__?.layers);
     expect(layersAfter?.normalMapping).toBe(false);
 
-    // 4. Biomes tab -> Snowy Pass & verify HUD badge updates immediately
+    // 4. Biomes tab -> Desert Dunes (capture desert rocks) & Snowy Pass
     await page.getByTestId('mobile-tab-biomes').click();
+    await page.getByTestId('biome-desert').click();
+    await page.waitForTimeout(450);
+    await expect(page.getByTestId('hud-terrain-badge')).toContainText('DESERT DUNES');
+    await page.screenshot({ path: path.join(SCREENS_DIR, 'desert.png') });
+
     await page.getByTestId('biome-snow').click();
     await page.waitForTimeout(400);
     await expect(page.getByTestId('hud-terrain-badge')).toContainText('SNOWY / ICY PASS');

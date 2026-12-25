@@ -15,7 +15,7 @@ const RENDER_STYLES: { id: RenderStyle; label: string }[] = [
   { id: 'toon', label: 'Toon / Cel-Shaded' },
   { id: 'lowpoly', label: 'Low-Poly / Stylized' },
   { id: 'psx', label: 'Retro PSX / 32-bit' },
-  { id: 'pbr', label: 'Photorealistic PBR' },
+  { id: 'pbr', label: 'Clean PBR' },
   { id: 'synthwave', label: 'Synthwave / Neon' },
   { id: 'wireframe', label: 'Technical Wireframe / Blueprint' },
 ];

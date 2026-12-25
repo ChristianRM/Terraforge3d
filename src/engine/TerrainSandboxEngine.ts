@@ -624,7 +624,14 @@ export class TerrainSandboxEngine {
         rock.rotation.y = i * 0.9;
         rock.updateMatrixWorld(true);
         const rBox = new THREE.Box3().setFromObject(rock);
-        rock.position.set(pt.x, pt.y - rBox.min.y - 0.15, pt.z);
+        const minRockGroundY = Math.min(
+          pt.y,
+          this.getHeightAt(pt.x + 1.5, pt.z),
+          this.getHeightAt(pt.x - 1.5, pt.z),
+          this.getHeightAt(pt.x, pt.z + 1.5),
+          this.getHeightAt(pt.x, pt.z - 1.5)
+        );
+        rock.position.set(pt.x, minRockGroundY - rBox.min.y - 0.35, pt.z);
         rock.castShadow = true;
         rock.receiveShadow = true;
         this.propsGroup.add(rock);
@@ -640,7 +647,14 @@ export class TerrainSandboxEngine {
         riverRock.scale.set(1.3, 0.72, 1.1);
         riverRock.updateMatrixWorld(true);
         const rrBox = new THREE.Box3().setFromObject(riverRock);
-        riverRock.position.set(rPt.x, rPt.y - rrBox.min.y - 0.12, rPt.z);
+        const minRiverY = Math.min(
+          rPt.y,
+          this.getHeightAt(rPt.x + 0.8, rPt.z),
+          this.getHeightAt(rPt.x - 0.8, rPt.z),
+          this.getHeightAt(rPt.x, rPt.z + 0.8),
+          this.getHeightAt(rPt.x, rPt.z - 0.8)
+        );
+        riverRock.position.set(rPt.x, minRiverY - rrBox.min.y - 0.25, rPt.z);
         riverRock.castShadow = true;
         this.propsGroup.add(riverRock);
       }

@@ -232,7 +232,7 @@ export function createRandomConfig(current: SandboxConfig): SandboxConfig {
 
 export function buildAiPrompt(config: SandboxConfig, lang: 'es' | 'en'): string {
   const styleNames: Record<RenderStyle, [string, string]> = {
-    pbr: ['fotorrealista PBR', 'photorealistic PBR'],
+    pbr: ['Clean PBR con reflejos HDRI', 'Clean PBR with HDRI reflections'],
     toon: ['Toon / Cel-Shaded estilo anime', 'Toon / Cel-Shaded anime style'],
     lowpoly: ['Low-Poly estilizado con sombreado plano', 'stylized Low-Poly with flat shading'],
     psx: ['retro PSX / 32-bit con vertex jitter', 'retro PSX / 32-bit with vertex jitter'],

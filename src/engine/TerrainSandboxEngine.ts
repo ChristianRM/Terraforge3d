@@ -9,7 +9,7 @@ import {
   TelemetryData,
 } from '../types';
 import { buildHeroPlaceholder, BuiltVehicle } from './vehicleBuilder';
-import { loadHeroCarGlb } from './modelLoader';
+import { loadHeroCarGlb, loadPbrTreeGlb } from './modelLoader';
 
 interface Particle {
   x: number;
@@ -61,6 +61,9 @@ export class TerrainSandboxEngine {
   private godRayGroup = new THREE.Group();
   private propsGroup = new THREE.Group();
   private treesGroup = new THREE.Group();
+  private pbrTreesGroup = new THREE.Group();
+  private pbrTreesLoaded = false;
+  private treeMatrices: THREE.Matrix4[] = [];
   private tempPropMaterials: THREE.Material[] = [];
   private tempPropEdges: THREE.LineSegments[] = [];
   private colliderHelpers: THREE.Box3Helper[] = [];
@@ -529,60 +532,22 @@ export class TerrainSandboxEngine {
     return geo;
   }
 
-  private createFoliageClusterGeometry(radius: number, height: number, seed: number): THREE.BufferGeometry {
-    const geo = new THREE.IcosahedronGeometry(radius, 1);
-    const pos = geo.attributes.position;
-    const colors = new Float32Array(pos.count * 3);
-    const lowCol = new THREE.Color(0x112613);
-    const highCol = new THREE.Color(0x326233);
-    const c = new THREE.Color();
-
-    for (let i = 0; i < pos.count; i++) {
-      const vx = pos.getX(i);
-      const vy = pos.getY(i);
-      const vz = pos.getZ(i);
-      const taper = THREE.MathUtils.clamp(1.0 - (vy / radius) * 0.45, 0.35, 1.35);
-      const n =
-        Math.sin(vx * 3.1 + seed) * Math.cos(vz * 3.1 - seed) * 0.25 +
-        Math.sin(vy * 4.0 + seed * 1.3) * 0.12;
-      pos.setXYZ(i, vx * taper * (1 + n), vy * (height / radius), vz * taper * (1 + n));
-
-      const t = THREE.MathUtils.clamp((vy / radius) * 0.5 + 0.5 + n * 0.3, 0, 1);
-      c.copy(lowCol).lerp(highCol, t);
-      colors[i * 3] = c.r;
-      colors[i * 3 + 1] = c.g;
-      colors[i * 3 + 2] = c.b;
-    }
-
-    geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-    geo.computeVertexNormals();
-    return geo;
-  }
-
   private buildEnvironmentProps() {
-    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x3f2a1d, roughness: 0.92 });
+    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x3f2a1d, roughness: 0.92, flatShading: true });
     const foliageMat = new THREE.MeshStandardMaterial({
       vertexColors: true,
-      map: this.terrainAlbedoTex,
-      normalMap: this.terrainNormalTex,
-      normalScale: new THREE.Vector2(0.8, 0.8),
-      roughness: 0.82,
-      flatShading: false,
+      roughness: 0.88,
+      flatShading: true,
     });
     const snowFoliageMat = new THREE.MeshStandardMaterial({
       color: 0xcbd5e1,
-      normalMap: this.terrainNormalTex,
-      normalScale: new THREE.Vector2(0.6, 0.6),
-      roughness: 0.78,
-      flatShading: false,
+      roughness: 0.82,
+      flatShading: true,
     });
     const cragMat = new THREE.MeshStandardMaterial({
       vertexColors: true,
-      map: this.terrainAlbedoTex,
-      normalMap: this.terrainNormalTex,
-      normalScale: new THREE.Vector2(1.2, 1.2),
-      roughness: 0.88,
-      flatShading: false,
+      roughness: 0.9,
+      flatShading: true,
     });
     const postMat = new THREE.MeshStandardMaterial({ color: 0x6b4c35, roughness: 0.9 });
     const railMat = new THREE.MeshStandardMaterial({ color: 0x8a6446, roughness: 0.88 });
@@ -607,39 +572,42 @@ export class TerrainSandboxEngine {
       const biome = this.getBiomeAtAngle(angle);
 
       if (biome === 'mud' || biome === 'asphalt' || biome === 'snow') {
-        // Organic irregular pine tree
+        // Faceted procedural cone tree (used in Low-Poly, Toon, PSX, Synthwave, Wireframe)
         const tree = new THREE.Group();
         const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.36, 2.4, 7), trunkMat);
         trunk.position.y = 1.2;
         trunk.castShadow = true;
         tree.add(trunk);
 
-        const foliageVariants = [
-          this.createFoliageClusterGeometry(1.9, 2.1, i * 1.1),
-          this.createFoliageClusterGeometry(1.45, 1.8, i * 2.3),
-          this.createFoliageClusterGeometry(1.0, 1.5, i * 3.7),
-        ];
         for (let tier = 0; tier < 3; tier++) {
           const mat =
             biome === 'snow' && tier === 2 && i % 2 === 0 ? snowFoliageMat : foliageMat;
-          const bough = new THREE.Mesh(foliageVariants[tier], mat);
-          bough.position.y = 2.4 + tier * 1.45;
-          bough.rotation.y = tier * 1.1 + i * 0.4;
-          bough.castShadow = true;
-          tree.add(bough);
+          const cone = new THREE.Mesh(
+            new THREE.ConeGeometry(2.1 - tier * 0.48, 2.9 - tier * 0.35, 6),
+            mat
+          );
+          cone.position.y = 2.5 + tier * 1.45;
+          cone.rotation.y = tier * 0.6 + i * 0.3;
+          cone.castShadow = true;
+          tree.add(cone);
         }
-        const maxLocalY = Math.max(
+        const scale = 0.85 + (i % 4) * 0.24;
+        tree.scale.setScalar(scale);
+        tree.rotation.z = ((i % 5) - 2) * 0.025;
+        tree.rotation.x = ((i % 3) - 1) * 0.02;
+        tree.updateMatrixWorld(true);
+
+        const tBox = new THREE.Box3().setFromObject(tree);
+        const groundY = Math.max(
           pt.y,
           this.getHeightAt(pt.x + 1.4, pt.z),
           this.getHeightAt(pt.x - 1.4, pt.z),
           this.getHeightAt(pt.x, pt.z + 1.4),
           this.getHeightAt(pt.x, pt.z - 1.4)
         );
-        tree.position.set(pt.x, maxLocalY - 0.1, pt.z);
-        tree.rotation.z = ((i % 5) - 2) * 0.025;
-        tree.rotation.x = ((i % 3) - 1) * 0.02;
-        const scale = 0.85 + (i % 4) * 0.24;
-        tree.scale.setScalar(scale);
+        tree.position.set(pt.x, groundY - tBox.min.y - 0.1, pt.z);
+        tree.updateMatrix();
+        this.treeMatrices.push(tree.matrix.clone());
         this.treesGroup.add(tree);
 
         const helper = new THREE.Box3Helper(new THREE.Box3().setFromObject(tree), 0x22c55e);
@@ -647,20 +615,22 @@ export class TerrainSandboxEngine {
         this.scene.add(helper);
         this.colliderHelpers.push(helper);
       } else {
-        // Displaced craggy desert rock formation
+        // Displaced craggy desert rock formation grounded via Box3
         const rock = new THREE.Mesh(
           this.createCraggyRockGeometry(1.7 + (i % 3) * 0.85, i * 1.7, true),
           cragMat
         );
         rock.scale.set(1.25, 1.35, 1.05);
-        rock.position.set(pt.x, pt.y + 0.9, pt.z);
         rock.rotation.y = i * 0.9;
+        rock.updateMatrixWorld(true);
+        const rBox = new THREE.Box3().setFromObject(rock);
+        rock.position.set(pt.x, pt.y - rBox.min.y - 0.15, pt.z);
         rock.castShadow = true;
         rock.receiveShadow = true;
         this.propsGroup.add(rock);
       }
 
-      // Craggy river rocks near ford
+      // Craggy river rocks near ford grounded via Box3
       if (biome === 'mud' && i % 3 === 0) {
         const rPt = this.getTrackPoint(angle, side * 6.8);
         const riverRock = new THREE.Mesh(
@@ -668,12 +638,54 @@ export class TerrainSandboxEngine {
           cragMat
         );
         riverRock.scale.set(1.3, 0.72, 1.1);
-        riverRock.position.set(rPt.x, rPt.y + 0.12, rPt.z);
+        riverRock.updateMatrixWorld(true);
+        const rrBox = new THREE.Box3().setFromObject(riverRock);
+        riverRock.position.set(rPt.x, rPt.y - rrBox.min.y - 0.12, rPt.z);
         riverRock.castShadow = true;
         this.propsGroup.add(riverRock);
       }
     }
     this.propsGroup.add(this.treesGroup);
+    this.pbrTreesGroup.visible = false;
+    this.scene.add(this.pbrTreesGroup);
+
+    // Load realistic branching tree.glb and render via InstancedMesh for PBR mode
+    void loadPbrTreeGlb().then((treeScene) => {
+      if (!treeScene || this.treeMatrices.length === 0) return;
+      treeScene.updateMatrixWorld(true);
+      const count = this.treeMatrices.length;
+
+      treeScene.traverse((obj) => {
+        if (!(obj as THREE.Mesh).isMesh) return;
+        const m = obj as THREE.Mesh;
+        const geo = m.geometry.clone();
+        geo.applyMatrix4(m.matrixWorld);
+
+        const isFoliage = m.name.toLowerCase().includes('foliage');
+        const mat = new THREE.MeshStandardMaterial({
+          color: isFoliage ? 0x2a5a2c : 0x4e3524,
+          map: this.terrainAlbedoTex,
+          normalMap: this.terrainNormalTex,
+          normalScale: new THREE.Vector2(isFoliage ? 0.7 : 1.1, isFoliage ? 0.7 : 1.1),
+          roughness: isFoliage ? 0.8 : 0.92,
+          metalness: 0.03,
+        });
+
+        const inst = new THREE.InstancedMesh(geo, mat, count);
+        inst.castShadow = true;
+        inst.receiveShadow = true;
+        for (let idx = 0; idx < count; idx++) {
+          inst.setMatrixAt(idx, this.treeMatrices[idx]);
+        }
+        inst.instanceMatrix.needsUpdate = true;
+        this.pbrTreesGroup.add(inst);
+      });
+
+      this.pbrTreesLoaded = true;
+      const showPbr = this.config.renderStyle === 'pbr';
+      this.pbrTreesGroup.visible = showPbr;
+      this.treesGroup.visible = !showPbr;
+    });
 
     // Roadside speed & scale props: wooden guardrails, rally flags, mile markers
     for (let i = 0; i < 48; i++) {
@@ -1500,6 +1512,11 @@ export class TerrainSandboxEngine {
     this.terrainMat.needsUpdate = true;
     this.applyVehicleStyle(style);
     this.applyPropsStyle(style);
+    if (this.pbrTreesLoaded) {
+      const showPbr = style === 'pbr';
+      this.pbrTreesGroup.visible = showPbr;
+      this.treesGroup.visible = !showPbr;
+    }
   }
 
   private emitParticles(dt: number, pos: THREE.Vector3, forward: THREE.Vector3, biome: BiomeType) {

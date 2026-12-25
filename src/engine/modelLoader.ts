@@ -144,3 +144,13 @@ export async function loadHeroCarGlb(): Promise<HeroGlbAssets | null> {
     return null;
   }
 }
+
+export async function loadPbrTreeGlb(): Promise<THREE.Group | null> {
+  try {
+    const loader = new GLTFLoader();
+    const gltf = await loader.loadAsync('./models/tree.glb');
+    return gltf.scene;
+  } catch {
+    return null;
+  }
+}

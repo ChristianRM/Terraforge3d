@@ -96,59 +96,83 @@ export function App() {
   };
 
   return (
-    <div className="relative h-screen w-screen overflow-hidden bg-slate-950">
+    <div className="relative h-[100dvh] w-screen overflow-hidden bg-slate-950">
       {/* 3D WebGL Viewport */}
       <div ref={viewportRef} className="absolute inset-0 h-full w-full" />
 
       {/* Subtle cinematic vignette */}
       <div className="pointer-events-none fixed inset-0 bg-[radial-gradient(circle_at_center,transparent_58%,rgba(2,6,23,0.48)_100%)]" />
 
-      {/* Top Header */}
-      <TopHeader telemetry={telemetry} />
+      {/* Non-overlapping Flex Layout Shell */}
+      <div className="pointer-events-none relative z-20 flex h-full w-full flex-col justify-between">
+        {/* Top Header */}
+        <div>
+          <TopHeader telemetry={telemetry} />
 
-      {/* Mobile Panel Toggles (hidden on lg+ desktop) */}
-      <div className="pointer-events-auto fixed top-20 left-3 right-3 z-30 flex justify-between lg:hidden">
-        <button
-          onClick={() => setMobilePanel((p) => (p === 'left' ? 'none' : 'left'))}
-          className="flex items-center gap-1.5 rounded-lg border border-white/15 bg-slate-950/80 px-2.5 py-1.5 text-xs font-semibold text-amber-300 backdrop-blur-md"
-        >
-          <SlidersHorizontal className="h-3.5 w-3.5" />
-          <span>Shaders</span>
-        </button>
-        <button
-          onClick={() => setMobilePanel((p) => (p === 'right' ? 'none' : 'right'))}
-          className="flex items-center gap-1.5 rounded-lg border border-white/15 bg-slate-950/80 px-2.5 py-1.5 text-xs font-semibold text-cyan-300 backdrop-blur-md"
-        >
-          <CameraIcon className="h-3.5 w-3.5" />
-          <span>Camera / Car</span>
-        </button>
+          {/* Mobile Panel Toggles (hidden on lg+ desktop) */}
+          <div className="pointer-events-auto flex items-center justify-between gap-2 px-3 pt-2 lg:hidden">
+            <button
+              onClick={() => setMobilePanel((p) => (p === 'left' ? 'none' : 'left'))}
+              className={`flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold backdrop-blur-md transition ${
+                mobilePanel === 'left'
+                  ? 'border-amber-400 bg-amber-500/25 text-amber-200'
+                  : 'border-white/15 bg-slate-950/80 text-amber-300'
+              }`}
+            >
+              <SlidersHorizontal className="h-3.5 w-3.5" />
+              <span>{mobilePanel === 'left' ? 'Close Shaders ✕' : 'Shaders & Biomes'}</span>
+            </button>
+            <button
+              onClick={() => setMobilePanel((p) => (p === 'right' ? 'none' : 'right'))}
+              className={`flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold backdrop-blur-md transition ${
+                mobilePanel === 'right'
+                  ? 'border-cyan-400 bg-cyan-500/25 text-cyan-200'
+                  : 'border-white/15 bg-slate-950/80 text-cyan-300'
+              }`}
+            >
+              <CameraIcon className="h-3.5 w-3.5" />
+              <span>{mobilePanel === 'right' ? 'Close Config ✕' : 'Camera & Car'}</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Middle Viewport & Panels Area */}
+        <div className="relative flex min-h-0 flex-1 items-start justify-between px-3 py-2 lg:px-4 lg:py-3">
+          {/* Desktop Left Panel */}
+          <div className="hidden lg:block h-full">
+            <LeftPanel
+              config={config}
+              onChange={setConfig}
+              onExportShader={handleExportShader}
+              onCopyUrl={handleCopyUrl}
+            />
+          </div>
+
+          {/* Mobile Active Panel (fits strictly between toggle bar and BottomHud) */}
+          {mobilePanel !== 'none' && (
+            <div className="mx-auto flex h-full w-full max-w-md flex-col lg:hidden">
+              {mobilePanel === 'left' ? (
+                <LeftPanel
+                  config={config}
+                  onChange={setConfig}
+                  onExportShader={handleExportShader}
+                  onCopyUrl={handleCopyUrl}
+                />
+              ) : (
+                <RightPanel config={config} onChange={setConfig} />
+              )}
+            </div>
+          )}
+
+          {/* Desktop Right Panel */}
+          <div className="hidden lg:block h-full">
+            <RightPanel config={config} onChange={setConfig} />
+          </div>
+        </div>
+
+        {/* Bottom HUD */}
+        <BottomHud telemetry={telemetry} />
       </div>
-
-      {/* Left Floating UI Panel */}
-      <div
-        className={`pointer-events-none fixed top-20 left-4 z-20 transition-all duration-200 ${
-          mobilePanel === 'left' ? 'block' : 'hidden lg:block'
-        }`}
-      >
-        <LeftPanel
-          config={config}
-          onChange={setConfig}
-          onExportShader={handleExportShader}
-          onCopyUrl={handleCopyUrl}
-        />
-      </div>
-
-      {/* Right Floating UI Panel */}
-      <div
-        className={`pointer-events-none fixed top-20 right-4 z-20 transition-all duration-200 ${
-          mobilePanel === 'right' ? 'block' : 'hidden lg:block'
-        }`}
-      >
-        <RightPanel config={config} onChange={setConfig} />
-      </div>
-
-      {/* Bottom HUD */}
-      <BottomHud telemetry={telemetry} />
 
       {/* Toast Notification */}
       {toast && (

@@ -47,7 +47,7 @@ export const LeftPanel: React.FC<LeftPanelProps> = ({
     }));
 
   return (
-    <aside className="pointer-events-auto panel-scroll flex max-h-[calc(100vh-120px)] w-64 sm:w-72 flex-col gap-3 overflow-y-auto rounded-2xl border border-white/15 bg-slate-950/65 p-3.5 shadow-2xl backdrop-blur-xl">
+    <aside className="pointer-events-auto panel-scroll flex max-h-full lg:max-h-[calc(100vh-140px)] w-full lg:w-72 flex-col gap-3 overflow-y-auto overscroll-contain rounded-2xl border border-white/15 bg-slate-950/80 lg:bg-slate-950/65 p-3.5 pb-5 shadow-2xl backdrop-blur-xl">
       {/* RENDER STYLE & SHADERS */}
       <div>
         <div className="mb-2 flex items-center justify-between">

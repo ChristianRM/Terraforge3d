@@ -25,11 +25,11 @@ export const BottomHud: React.FC<BottomHudProps> = ({ telemetry }) => {
   const strokeOffset = strokeDash * (1 - speedPct * 0.78);
 
   return (
-    <div className="pointer-events-none fixed bottom-3 left-1/2 z-30 -translate-x-1/2">
-      <div className="pointer-events-auto flex items-center gap-4 rounded-2xl border border-white/15 bg-slate-950/70 px-4 py-2 shadow-2xl backdrop-blur-xl">
+    <div className="pointer-events-none relative z-30 flex justify-center px-2 pb-2 sm:pb-3">
+      <div className="pointer-events-auto flex items-center gap-3 sm:gap-4 rounded-2xl border border-white/15 bg-slate-950/75 px-3 py-1.5 sm:px-4 sm:py-2 shadow-2xl backdrop-blur-xl">
         {/* Circular Digital Speedometer */}
-        <div className="relative flex h-16 w-16 items-center justify-center">
-          <svg className="h-16 w-16 -rotate-[220deg]" viewBox="0 0 72 72">
+        <div className="relative flex h-12 w-12 sm:h-16 sm:w-16 items-center justify-center">
+          <svg className="h-12 w-12 sm:h-16 sm:w-16 -rotate-[220deg]" viewBox="0 0 72 72">
             <circle
               cx="36"
               cy="36"

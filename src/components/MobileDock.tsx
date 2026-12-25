@@ -167,13 +167,12 @@ export const MobileDock: React.FC<MobileDockProps> = ({
                       }
                       className={`flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[11px] transition ${
                         active
-                          ? 'border-amber-300 bg-amber-500 font-bold text-slate-950 shadow-[0_0_12px_rgba(245,158,11,0.45)]'
+                          ? 'border-amber-300 bg-amber-500 font-semibold text-slate-950 shadow-[0_0_12px_rgba(245,158,11,0.45)]'
                           : 'border-white/12 bg-white/5 font-medium text-slate-200'
                       }`}
                     >
                       <span>{p.emoji}</span>
                       <span>{p.label}</span>
-                      {active && <span className="ml-0.5 text-[10px]">✓</span>}
                     </button>
                   );
                 })}

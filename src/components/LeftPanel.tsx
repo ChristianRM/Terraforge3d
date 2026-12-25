@@ -108,13 +108,12 @@ export const LeftPanel: React.FC<LeftPanelProps> = ({
                 }
                 className={`flex items-center gap-1 rounded-md border px-2 py-1 text-[10px] transition ${
                   active
-                    ? 'border-amber-300 bg-amber-500 font-bold text-slate-950 shadow-[0_0_10px_rgba(245,158,11,0.4)]'
+                    ? 'border-amber-300 bg-amber-500 font-semibold text-slate-950 shadow-[0_0_10px_rgba(245,158,11,0.4)]'
                     : 'border-white/10 bg-white/5 font-medium text-slate-200 hover:border-amber-400/40 hover:bg-amber-500/15'
                 }`}
               >
                 <span>{preset.emoji}</span>
                 <span>{preset.label}</span>
-                {active && <span className="ml-0.5 text-[9px]">✓</span>}
               </button>
             );
           })}

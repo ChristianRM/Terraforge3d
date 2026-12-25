@@ -14,6 +14,8 @@ export type MobileTab = 'vibes' | 'styles' | 'layers' | 'biomes' | 'camera' | 'd
 
 interface MobileDockProps {
   config: SandboxConfig;
+  activeTab: MobileTab;
+  onTabChange: (tab: MobileTab) => void;
   onChange: (updater: (prev: SandboxConfig) => SandboxConfig) => void;
   onGeneratePrompt: () => void;
   onCopyUrl: () => void;
@@ -62,18 +64,19 @@ const CAMERAS: { id: CameraMode; label: string }[] = [
 
 export const MobileDock: React.FC<MobileDockProps> = ({
   config,
+  activeTab,
+  onTabChange,
   onChange,
   onGeneratePrompt,
   onCopyUrl,
 }) => {
-  const [activeTab, setActiveTab] = useState<MobileTab>('vibes');
   const [collapsed, setCollapsed] = useState(false);
 
   const selectTab = (tab: MobileTab) => {
     if (activeTab === tab && !collapsed) {
       setCollapsed(true);
     } else {
-      setActiveTab(tab);
+      onTabChange(tab);
       setCollapsed(false);
     }
   };

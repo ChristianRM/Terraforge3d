@@ -322,29 +322,59 @@ export class TerrainSandboxEngine {
     const nImg = nCtx.createImageData(texSize, texSize);
     const rImg = rCtx.createImageData(texSize, texSize);
 
+    // Seamless multi-octave 2D value noise (eliminates all directional sine stripes & moire)
+    const makeGrid = (n: number, seed: number) => {
+      const g = new Float32Array(n * n);
+      for (let i = 0; i < g.length; i++) {
+        const v = Math.sin(i * 12.9898 + seed * 78.233) * 43758.5453;
+        g[i] = v - Math.floor(v);
+      }
+      return g;
+    };
+    const sampleGrid = (g: Float32Array, n: number, u: number, v: number) => {
+      const fx = u * n;
+      const fy = v * n;
+      const x0 = Math.floor(fx) % n;
+      const y0 = Math.floor(fy) % n;
+      const x1 = (x0 + 1) % n;
+      const y1 = (y0 + 1) % n;
+      const tx = fx - Math.floor(fx);
+      const ty = fy - Math.floor(fy);
+      const sx = tx * tx * (3 - 2 * tx);
+      const sy = ty * ty * (3 - 2 * ty);
+      const a = g[y0 * n + x0];
+      const b = g[y0 * n + x1];
+      const c = g[y1 * n + x0];
+      const d = g[y1 * n + x1];
+      return (a * (1 - sx) + b * sx) * (1 - sy) + (c * (1 - sx) + d * sx) * sy;
+    };
+
+    const g1 = makeGrid(16, 1.3);
+    const g2 = makeGrid(32, 4.7);
+    const g3 = makeGrid(64, 9.1);
+
     const hField = new Float32Array(texSize * texSize);
-    const tau = (Math.PI * 2) / texSize;
     for (let y = 0; y < texSize; y++) {
+      const v = y / texSize;
       for (let x = 0; x < texSize; x++) {
+        const u = x / texSize;
         const idx = y * texSize + x;
-        // Smooth domain-warped periodic noise (zero axis-aligned grid/moire)
-        const wx = x + Math.sin(y * tau * 3) * 42;
-        const wy = y + Math.cos(x * tau * 3) * 42;
         const grain =
-          Math.sin(wx * tau * 4 + Math.cos(wy * tau * 5)) * 0.22 +
-          Math.cos(wy * tau * 7 - Math.sin(wx * tau * 6)) * 0.16 +
-          Math.sin((wx + wy) * tau * 11) * 0.08 +
-          (Math.random() - 0.5) * 0.1;
+          (sampleGrid(g1, 16, u, v) * 0.55 +
+            sampleGrid(g2, 32, u, v) * 0.3 +
+            sampleGrid(g3, 64, u, v) * 0.15 -
+            0.5) *
+          0.9;
         hField[idx] = grain;
 
-        const baseShade = 228 + Math.round(grain * 18);
+        const baseShade = 218 + Math.round(grain * 32);
         const p = idx * 4;
-        aImg.data[p] = THREE.MathUtils.clamp(baseShade, 180, 255);
-        aImg.data[p + 1] = THREE.MathUtils.clamp(baseShade - 2, 178, 255);
-        aImg.data[p + 2] = THREE.MathUtils.clamp(baseShade - 4, 174, 255);
+        aImg.data[p] = THREE.MathUtils.clamp(baseShade, 165, 250);
+        aImg.data[p + 1] = THREE.MathUtils.clamp(baseShade - 3, 162, 248);
+        aImg.data[p + 2] = THREE.MathUtils.clamp(baseShade - 6, 158, 245);
         aImg.data[p + 3] = 255;
 
-        const roughVal = THREE.MathUtils.clamp(180 + Math.round(grain * 35), 110, 235);
+        const roughVal = THREE.MathUtils.clamp(175 + Math.round(grain * 55), 85, 242);
         rImg.data[p] = roughVal;
         rImg.data[p + 1] = roughVal;
         rImg.data[p + 2] = roughVal;
@@ -793,10 +823,11 @@ export class TerrainSandboxEngine {
       this.dustPool.push({ sprite, vx: 0, vy: 0, vz: 0, life: 1, maxLife: 1 });
     }
 
-    const skidGeo = new THREE.PlaneGeometry(0.38, 1.35);
+    const skidGeo = new THREE.PlaneGeometry(0.36, 1.45);
     skidGeo.rotateX(-Math.PI / 2);
     for (let i = 0; i < 80; i++) {
       const skidMat = new THREE.MeshBasicMaterial({
+        map: this.particleTex,
         color: 0x0f172a,
         transparent: true,
         opacity: 0,
@@ -1193,27 +1224,32 @@ export class TerrainSandboxEngine {
     // 1. Procedural Noise & In-Place Biome Terrain Painting (never teleports the car)
     this.paintTerrainColors(cfg);
 
-    // 2. Normal Mapping (dramatic relief vs smooth)
+    // 2. Normal Mapping (immediate relief jump vs flat)
     this.terrainMat.normalMap = L.normalMapping ? this.terrainNormalTex : null;
-    this.terrainMat.normalScale.set(L.normalMapping ? 1.8 : 0, L.normalMapping ? 1.8 : 0);
+    this.terrainMat.normalScale.set(L.normalMapping ? 1.15 : 0, L.normalMapping ? 1.15 : 0);
     this.terrainMat.needsUpdate = true;
 
-    // 3. Roughness Map (high-contrast wet/matte vs flat plastic 0.52)
+    // 3. Roughness Map (high-contrast wet/glossy reflections vs flat matte)
     const wetness = cfg.weather.rainIntensity / 100;
     this.terrainMat.roughnessMap = L.roughnessMap ? this.terrainRoughTex : null;
-    this.terrainMat.roughness = L.roughnessMap ? Math.max(0.18, 0.88 - wetness * 0.6) : 0.52;
-    this.scene.environmentIntensity = L.roughnessMap ? 0.85 : 0.08;
+    this.terrainMat.roughness = L.roughnessMap ? Math.max(0.18, 0.85 - wetness * 0.6) : 0.65;
+    this.scene.environmentIntensity = L.roughnessMap ? 1.15 : 0.05;
 
-    // 4. Ambient Occlusion (hemisphere ground contrast)
-    this.hemiLight.intensity = L.ambientOcclusion ? 0.85 : 1.15;
-    this.hemiLight.groundColor.setHex(L.ambientOcclusion ? 0x1e293b : 0x94a3b8);
+    // 4. Ambient Occlusion (deep crease & contact shadow contrast)
+    this.hemiLight.intensity = L.ambientOcclusion ? 0.72 : 1.45;
+    this.hemiLight.groundColor.setHex(L.ambientOcclusion ? 0x0b1120 : 0xcbd5e1);
+    if (this.contactShadowMesh) {
+      (this.contactShadowMesh.material as THREE.MeshBasicMaterial).opacity = L.ambientOcclusion
+        ? 0.9
+        : 0.15;
+    }
 
     // 5. Soft Directional Shadows
     this.renderer.shadowMap.enabled = L.softShadows;
     this.sunLight.castShadow = L.softShadows;
 
-    // 6. Fresnel Rim Light (strong silhouette rim highlight)
-    this.rimLight.intensity = L.fresnelRim ? 2.4 : 0;
+    // 6. Fresnel Rim Light (unmistakable warm silhouette highlight)
+    this.rimLight.intensity = L.fresnelRim ? 3.2 : 0;
 
     // 7. Planar Reflection
     this.puddleGroup.visible = L.planarReflection;
@@ -1251,15 +1287,15 @@ export class TerrainSandboxEngine {
         !cfg.debug.normalMapPass;
     }
 
-    // 11. ACES Tone Mapping (lower exposure in Golden Hour to prevent washed-out white glare)
+    // 11. ACES Tone Mapping (clear contrast & highlight roll-off jump)
     this.renderer.toneMapping = L.acesToneMapping
       ? THREE.ACESFilmicToneMapping
       : THREE.NoToneMapping;
     this.renderer.toneMappingExposure = L.acesToneMapping
       ? isGolden
-        ? 0.86
-        : 0.9
-      : 0.82;
+        ? 0.82
+        : 0.88
+      : 1.15;
 
     this.rainPoints.visible = cfg.weather.rainIntensity > 5;
 

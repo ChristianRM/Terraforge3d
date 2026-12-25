@@ -7,7 +7,8 @@ import { PostFilter, SandboxConfig, TelemetryData } from './types';
 import { TopHeader } from './components/TopHeader';
 import { LeftPanel } from './components/LeftPanel';
 import { RightPanel } from './components/RightPanel';
-import { MobileDock } from './components/MobileDock';
+import { MobileDock, MobileTab } from './components/MobileDock';
+import { ActiveRecipeBar } from './components/ActiveRecipeBar';
 import { BottomHud } from './components/BottomHud';
 
 declare global {
@@ -117,6 +118,7 @@ export function App() {
   const [exportModal, setExportModal] = useState<string | null>(null);
   const [promptOpen, setPromptOpen] = useState(false);
   const [promptLang, setPromptLang] = useState<'es' | 'en'>('es');
+  const [mobileTab, setMobileTab] = useState<MobileTab>('vibes');
   const [draggingWipe, setDraggingWipe] = useState(false);
   const errorsRef = useRef<string[]>([]);
 
@@ -270,10 +272,23 @@ export function App() {
           </div>
         </div>
 
-        {/* Mobile Compact Single-Section Dock + Bottom HUD */}
+        {/* Live Active Recipe Bar + Mobile Compact Single-Section Dock + Bottom HUD */}
         <div className="flex flex-col">
+          <ActiveRecipeBar
+            config={config}
+            onJumpToTab={(tab) => setMobileTab(tab)}
+            onToggleLayer={(key) =>
+              setConfig((prev) => ({
+                ...prev,
+                layers: { ...prev.layers, [key]: !prev.layers[key] },
+              }))
+            }
+            onOpenPrompt={() => setPromptOpen(true)}
+          />
           <MobileDock
             config={config}
+            activeTab={mobileTab}
+            onTabChange={setMobileTab}
             onChange={setConfig}
             onGeneratePrompt={() => setPromptOpen(true)}
             onCopyUrl={handleCopyUrl}

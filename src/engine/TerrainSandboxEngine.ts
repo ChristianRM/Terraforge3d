@@ -74,6 +74,9 @@ export class TerrainSandboxEngine {
   private steerAngle = 0;
   private keys: Record<string, boolean> = {};
   private manualOverrideTimer = 0;
+  private touchDragging = false;
+  private touchStartX = 0;
+  private touchSteer = 0;
 
   // Camera smoothing
   private camPos = new THREE.Vector3();
@@ -136,6 +139,7 @@ export class TerrainSandboxEngine {
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 0.95;
+    this.renderer.domElement.style.touchAction = 'none';
     container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
@@ -205,6 +209,10 @@ export class TerrainSandboxEngine {
     window.addEventListener('resize', this.handleResize);
     window.addEventListener('keydown', this.handleKeyDown);
     window.addEventListener('keyup', this.handleKeyUp);
+    this.renderer.domElement.addEventListener('pointerdown', this.handlePointerDown);
+    window.addEventListener('pointermove', this.handlePointerMove);
+    window.addEventListener('pointerup', this.handlePointerUp);
+    window.addEventListener('pointercancel', this.handlePointerUp);
 
     this.lastTime = performance.now();
     this.animate();
@@ -569,6 +577,8 @@ export class TerrainSandboxEngine {
     if (glb) {
       this.vehicle.chassis.clear();
       this.vehicle.chassis.add(glb);
+      for (const p of this.vehicle.steeringPivots) p.visible = false;
+      for (const w of this.vehicle.wheels) w.visible = false;
     }
     this.scene.add(this.vehicle.group);
     this.vehicle.colliderHelper.visible = this.config.debug.showColliders;
@@ -909,13 +919,13 @@ export class TerrainSandboxEngine {
       this.fpsAccum = 0;
     }
 
-    // Driving input (WASD / Arrows)
+    // Driving input (WASD / Arrows + Touch Drag Steering)
     const accel = this.keys['KeyW'] || this.keys['ArrowUp'];
     const brake = this.keys['KeyS'] || this.keys['ArrowDown'];
     const left = this.keys['KeyA'] || this.keys['ArrowLeft'];
     const right = this.keys['KeyD'] || this.keys['ArrowRight'];
 
-    if (accel || brake || left || right) {
+    if (accel || brake || left || right || Math.abs(this.touchSteer) > 0.02) {
       this.manualOverrideTimer = 4.0;
     } else {
       this.manualOverrideTimer = Math.max(0, this.manualOverrideTimer - dt);
@@ -924,9 +934,11 @@ export class TerrainSandboxEngine {
     if (this.manualOverrideTimer > 0) {
       if (accel) this.speed = Math.min(44, this.speed + 24 * dt);
       else if (brake) this.speed = Math.max(-12, this.speed - 30 * dt);
+      else if (Math.abs(this.touchSteer) > 0.02) this.speed += (31.1 - this.speed) * 2.0 * dt;
       else this.speed *= 1 - 0.6 * dt;
 
-      const steerTarget = (left ? 1 : 0) - (right ? 1 : 0);
+      const keySteer = (left ? 1 : 0) - (right ? 1 : 0);
+      const steerTarget = keySteer !== 0 ? keySteer : this.touchSteer;
       this.steerAngle += (steerTarget * 0.42 - this.steerAngle) * 10 * dt;
       this.laneOffset = THREE.MathUtils.clamp(
         this.laneOffset + steerTarget * this.speed * 0.25 * dt,
@@ -1132,11 +1144,33 @@ export class TerrainSandboxEngine {
     this.keys[e.code] = false;
   };
 
+  private handlePointerDown = (e: PointerEvent) => {
+    if (this.config.compareWipe) return;
+    this.touchDragging = true;
+    this.touchStartX = e.clientX;
+    this.touchSteer = 0;
+  };
+
+  private handlePointerMove = (e: PointerEvent) => {
+    if (!this.touchDragging || this.config.compareWipe) return;
+    const dx = e.clientX - this.touchStartX;
+    this.touchSteer = THREE.MathUtils.clamp(-dx / 90, -1, 1);
+  };
+
+  private handlePointerUp = () => {
+    this.touchDragging = false;
+    this.touchSteer = 0;
+  };
+
   public dispose() {
     cancelAnimationFrame(this.animId);
     window.removeEventListener('resize', this.handleResize);
     window.removeEventListener('keydown', this.handleKeyDown);
     window.removeEventListener('keyup', this.handleKeyUp);
+    this.renderer.domElement.removeEventListener('pointerdown', this.handlePointerDown);
+    window.removeEventListener('pointermove', this.handlePointerMove);
+    window.removeEventListener('pointerup', this.handlePointerUp);
+    window.removeEventListener('pointercancel', this.handlePointerUp);
     this.renderer.dispose();
     if (this.renderer.domElement.parentNode === this.container) {
       this.container.removeChild(this.renderer.domElement);

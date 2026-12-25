@@ -4,6 +4,8 @@ import { VehicleType } from '../types';
 export interface BuiltVehicle {
   group: THREE.Group;
   chassis: THREE.Group;
+  roofGroup: THREE.Group;
+  steeringWheel: THREE.Group;
   wheels: THREE.Group[];
   steeringPivots: THREE.Group[];
   exhaustTips: THREE.Vector3[];
@@ -108,7 +110,20 @@ function addTube(
 export function buildVehicle(type: VehicleType): BuiltVehicle {
   const group = new THREE.Group();
   const chassis = new THREE.Group();
+  const roofGroup = new THREE.Group();
+  const steeringWheel = new THREE.Group();
   group.add(chassis);
+  chassis.add(roofGroup);
+  chassis.add(steeringWheel);
+
+  // Sleek cockpit steering wheel + dash bezel (visible in Cockpit View)
+  const dashMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.6, metalness: 0.3 });
+  const rimWheelMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.35, metalness: 0.6 });
+  const wheelRing = new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.025, 8, 18), dashMat);
+  const wheelSpoke = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.035, 0.02), rimWheelMat);
+  steeringWheel.add(wheelRing, wheelSpoke);
+  steeringWheel.position.set(0, 1.08, 0.62);
+  steeringWheel.rotation.x = -0.35;
 
   const wheels: THREE.Group[] = [];
   const steeringPivots: THREE.Group[] = [];
@@ -182,15 +197,15 @@ export function buildVehicle(type: VehicleType): BuiltVehicle {
     const trl = new THREE.Vector3(-0.56, 1.56, -0.92);
     const trr = new THREE.Vector3(0.56, 1.56, -0.92);
 
-    addTube(chassis, fl, tfl, 0.045, cageMat);
-    addTube(chassis, fr, tfr, 0.045, cageMat);
-    addTube(chassis, tfl, tfr, 0.045, cageMat);
-    addTube(chassis, tfl, trl, 0.045, cageMat);
-    addTube(chassis, tfr, trr, 0.045, cageMat);
-    addTube(chassis, trl, trr, 0.045, cageMat);
-    addTube(chassis, trl, rl, 0.045, cageMat);
-    addTube(chassis, trr, rr, 0.045, cageMat);
-    addTube(chassis, tfl, trr, 0.032, cageMat);
+    addTube(roofGroup, fl, tfl, 0.045, cageMat);
+    addTube(roofGroup, fr, tfr, 0.045, cageMat);
+    addTube(roofGroup, tfl, tfr, 0.045, cageMat);
+    addTube(roofGroup, tfl, trl, 0.045, cageMat);
+    addTube(roofGroup, tfr, trr, 0.045, cageMat);
+    addTube(roofGroup, trl, trr, 0.045, cageMat);
+    addTube(roofGroup, trl, rl, 0.045, cageMat);
+    addTube(roofGroup, trr, rr, 0.045, cageMat);
+    addTube(roofGroup, tfl, trr, 0.032, cageMat);
 
     // Roof LED light bar
     const lightBar = new THREE.Mesh(
@@ -202,7 +217,7 @@ export function buildVehicle(type: VehicleType): BuiltVehicle {
       })
     );
     lightBar.position.set(0, 1.67, 0.15);
-    chassis.add(lightBar);
+    roofGroup.add(lightBar);
 
     // Glowing LED taillights
     for (const tx of [-0.52, 0.52]) {
@@ -284,7 +299,7 @@ export function buildVehicle(type: VehicleType): BuiltVehicle {
     const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.68, 0.56, 2.0), glassMat);
     cabin.position.set(0, 1.32, -0.15);
     cabin.castShadow = true;
-    chassis.add(cabin);
+    roofGroup.add(cabin);
 
     const rearBar = new THREE.Mesh(
       new THREE.BoxGeometry(1.75, 0.09, 0.08),
@@ -341,7 +356,7 @@ export function buildVehicle(type: VehicleType): BuiltVehicle {
     const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.45, 1.65), bodyMat);
     cabin.position.set(0, 1.08, -0.2);
     cabin.castShadow = true;
-    chassis.add(cabin);
+    roofGroup.add(cabin);
 
     const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.54, 3.82), stripeMat);
     stripe.position.set(0, 0.625, 0);
@@ -426,6 +441,8 @@ export function buildVehicle(type: VehicleType): BuiltVehicle {
   return {
     group,
     chassis,
+    roofGroup,
+    steeringWheel,
     wheels,
     steeringPivots,
     exhaustTips,

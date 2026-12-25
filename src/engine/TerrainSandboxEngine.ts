@@ -13,6 +13,7 @@ import {
   VehicleType,
 } from '../types';
 import { buildVehicle, BuiltVehicle } from './vehicleBuilder';
+import { getCachedGlbModel, scheduleBackgroundModelPreload } from './modelLoader';
 
 interface Particle {
   x: number;
@@ -193,6 +194,13 @@ export class TerrainSandboxEngine {
     this.spawnVehicle(this.config.vehicle);
 
     this.applyConfig(this.config);
+
+    // Progressive background preload for external .glb models during idle time
+    scheduleBackgroundModelPreload((loadedType) => {
+      if (loadedType === this.currentVehicleType) {
+        this.spawnVehicle(loadedType);
+      }
+    });
 
     window.addEventListener('resize', this.handleResize);
     window.addEventListener('keydown', this.handleKeyDown);
@@ -557,6 +565,11 @@ export class TerrainSandboxEngine {
     }
     this.currentVehicleType = type;
     this.vehicle = buildVehicle(type);
+    const glb = getCachedGlbModel(type);
+    if (glb) {
+      this.vehicle.chassis.clear();
+      this.vehicle.chassis.add(glb);
+    }
     this.scene.add(this.vehicle.group);
     this.vehicle.colliderHelper.visible = this.config.debug.showColliders;
   }
@@ -860,10 +873,13 @@ export class TerrainSandboxEngine {
     } else if (mode === 'cockpit') {
       desiredPos
         .copy(pos)
-        .addScaledVector(forward, 0.4)
-        .add(new THREE.Vector3(0, 1.65, 0));
-      desiredLook.copy(pos).addScaledVector(forward, 14).add(new THREE.Vector3(0, 1.35, 0));
+        .addScaledVector(forward, 0.35)
+        .add(new THREE.Vector3(0, 1.38, 0));
+      desiredLook.copy(pos).addScaledVector(forward, 16).add(new THREE.Vector3(0, 1.15, 0));
     }
+
+    // Hide overhead roll-cage/roof in Cockpit View to prevent near-plane clipping
+    this.vehicle.roofGroup.visible = mode !== 'cockpit';
 
     if (this.camPos.lengthSq() === 0) {
       this.camPos.copy(desiredPos);
@@ -951,6 +967,7 @@ export class TerrainSandboxEngine {
     const bump = Math.sin(now * 0.018) * 0.045 * (Math.abs(this.speed) / 30);
     this.vehicle.chassis.position.y = bump;
     this.vehicle.chassis.rotation.z = this.steerAngle * 0.14;
+    this.vehicle.steeringWheel.rotation.z = this.steerAngle * 2.2;
 
     for (const pivot of this.vehicle.steeringPivots) {
       pivot.rotation.y = this.steerAngle;

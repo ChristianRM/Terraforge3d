@@ -984,7 +984,7 @@ export class TerrainSandboxEngine {
         shader.vertexShader = shader.vertexShader.replace(
           '#include <project_vertex>',
           `#include <project_vertex>
-           gl_Position.xyz = floor(gl_Position.xyz * 88.0 + 0.5) / 88.0;`
+           gl_Position.xyz = floor(gl_Position.xyz * 130.0 + 0.5) / 130.0;`
         );
         shader.fragmentShader = shader.fragmentShader.replace(
           '#include <dithering_fragment>',
@@ -1324,7 +1324,7 @@ export class TerrainSandboxEngine {
       const h = this.container.clientHeight || window.innerHeight;
       const targetRatio =
         style === 'psx'
-          ? 0.32
+          ? 0.55
           : this.isMobile
           ? Math.min(window.devicePixelRatio, 1.35)
           : Math.min(window.devicePixelRatio, 2);

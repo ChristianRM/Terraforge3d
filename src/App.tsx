@@ -1,0 +1,197 @@
+import { useEffect, useRef, useState } from 'react';
+import { SlidersHorizontal, Camera as CameraIcon, X } from 'lucide-react';
+import { TerrainSandboxEngine } from './engine/TerrainSandboxEngine';
+import { generateExportPayload } from './engine/shaderPresets';
+import { SandboxConfig, TelemetryData } from './types';
+import { TopHeader } from './components/TopHeader';
+import { LeftPanel } from './components/LeftPanel';
+import { RightPanel } from './components/RightPanel';
+import { BottomHud } from './components/BottomHud';
+
+const INITIAL_CONFIG: SandboxConfig = {
+  renderStyle: 'pbr',
+  biome: 'mud',
+  autoTransition: true,
+  weather: {
+    timeOfDay: 72,
+    rainIntensity: 45,
+    fogDensity: 28,
+    windSpeed: 40,
+  },
+  effects: {
+    mudSplatter: true,
+    waterPhysics: true,
+    godRays: true,
+    tireDeformation: true,
+  },
+  cameraMode: 'chase',
+  vehicle: 'buggy',
+  debug: {
+    showColliders: false,
+    showWireframe: false,
+    normalMapPass: false,
+    physicsVectors: false,
+  },
+};
+
+const INITIAL_TELEMETRY: TelemetryData = {
+  fps: 120,
+  drawCalls: 172,
+  tris: 320,
+  vram: 142,
+  speedKmh: 112,
+  gear: 'D4',
+  currentBiome: 'mud',
+  upcomingBiome: 'snow',
+  trackProgress: 0.08,
+};
+
+export function App() {
+  const viewportRef = useRef<HTMLDivElement | null>(null);
+  const engineRef = useRef<TerrainSandboxEngine | null>(null);
+
+  const [config, setConfig] = useState<SandboxConfig>(INITIAL_CONFIG);
+  const [telemetry, setTelemetry] = useState<TelemetryData>(INITIAL_TELEMETRY);
+  const [toast, setToast] = useState<string | null>(null);
+  const [exportModal, setExportModal] = useState<string | null>(null);
+  const [mobilePanel, setMobilePanel] = useState<'none' | 'left' | 'right'>('none');
+
+  useEffect(() => {
+    if (!viewportRef.current) return;
+    const engine = new TerrainSandboxEngine(
+      viewportRef.current,
+      INITIAL_CONFIG,
+      (data) => setTelemetry(data)
+    );
+    engineRef.current = engine;
+    return () => {
+      engine.dispose();
+      engineRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    engineRef.current?.updateConfig(config);
+  }, [config]);
+
+  const showToast = (msg: string) => {
+    setToast(msg);
+    setTimeout(() => setToast(null), 2600);
+  };
+
+  const handleExportShader = () => {
+    const payload = generateExportPayload(config);
+    setExportModal(JSON.stringify(payload, null, 2));
+  };
+
+  const handleCopyUrl = async () => {
+    try {
+      const encoded = btoa(JSON.stringify(config));
+      const url = `${window.location.origin}${window.location.pathname}#cfg=${encoded}`;
+      await navigator.clipboard.writeText(url);
+      showToast('Config URL copied to clipboard!');
+    } catch {
+      showToast('Config encoded in URL hash');
+    }
+  };
+
+  return (
+    <div className="relative h-screen w-screen overflow-hidden bg-slate-950">
+      {/* 3D WebGL Viewport */}
+      <div ref={viewportRef} className="absolute inset-0 h-full w-full" />
+
+      {/* Subtle cinematic vignette */}
+      <div className="pointer-events-none fixed inset-0 bg-[radial-gradient(circle_at_center,transparent_58%,rgba(2,6,23,0.48)_100%)]" />
+
+      {/* Top Header */}
+      <TopHeader telemetry={telemetry} />
+
+      {/* Mobile Panel Toggles (hidden on lg+ desktop) */}
+      <div className="pointer-events-auto fixed top-20 left-3 right-3 z-30 flex justify-between lg:hidden">
+        <button
+          onClick={() => setMobilePanel((p) => (p === 'left' ? 'none' : 'left'))}
+          className="flex items-center gap-1.5 rounded-lg border border-white/15 bg-slate-950/80 px-2.5 py-1.5 text-xs font-semibold text-amber-300 backdrop-blur-md"
+        >
+          <SlidersHorizontal className="h-3.5 w-3.5" />
+          <span>Shaders</span>
+        </button>
+        <button
+          onClick={() => setMobilePanel((p) => (p === 'right' ? 'none' : 'right'))}
+          className="flex items-center gap-1.5 rounded-lg border border-white/15 bg-slate-950/80 px-2.5 py-1.5 text-xs font-semibold text-cyan-300 backdrop-blur-md"
+        >
+          <CameraIcon className="h-3.5 w-3.5" />
+          <span>Camera / Car</span>
+        </button>
+      </div>
+
+      {/* Left Floating UI Panel */}
+      <div
+        className={`pointer-events-none fixed top-20 left-4 z-20 transition-all duration-200 ${
+          mobilePanel === 'left' ? 'block' : 'hidden lg:block'
+        }`}
+      >
+        <LeftPanel
+          config={config}
+          onChange={setConfig}
+          onExportShader={handleExportShader}
+          onCopyUrl={handleCopyUrl}
+        />
+      </div>
+
+      {/* Right Floating UI Panel */}
+      <div
+        className={`pointer-events-none fixed top-20 right-4 z-20 transition-all duration-200 ${
+          mobilePanel === 'right' ? 'block' : 'hidden lg:block'
+        }`}
+      >
+        <RightPanel config={config} onChange={setConfig} />
+      </div>
+
+      {/* Bottom HUD */}
+      <BottomHud telemetry={telemetry} />
+
+      {/* Toast Notification */}
+      {toast && (
+        <div className="fixed bottom-24 left-1/2 z-50 -translate-x-1/2 rounded-lg border border-amber-400/50 bg-slate-950/90 px-4 py-2 font-mono-tech text-xs text-amber-200 shadow-xl backdrop-blur-md">
+          {toast}
+        </div>
+      )}
+
+      {/* Shader Export Modal */}
+      {exportModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-sm">
+          <div className="flex max-h-[80vh] w-full max-w-xl flex-col rounded-2xl border border-white/15 bg-slate-900 p-4 shadow-2xl">
+            <div className="mb-3 flex items-center justify-between">
+              <h3 className="font-mono-tech text-xs font-bold tracking-wider text-amber-400 uppercase">
+                Exported Shader &amp; Engine Config (.json / GLSL)
+              </h3>
+              <button
+                onClick={() => setExportModal(null)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-white/10 hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <pre className="panel-scroll overflow-auto rounded-xl border border-white/10 bg-slate-950 p-3 font-mono-tech text-[11px] text-emerald-300">
+              {exportModal}
+            </pre>
+            <div className="mt-3 flex justify-end gap-2">
+              <button
+                onClick={() => {
+                  navigator.clipboard?.writeText(exportModal);
+                  showToast('Shader JSON copied!');
+                  setExportModal(null);
+                }}
+                className="rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-bold text-slate-950 hover:bg-amber-400"
+              >
+                Copy to Clipboard
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default App;

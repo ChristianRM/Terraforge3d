@@ -1,0 +1,1 @@
+{"root":["./src/app.tsx","./src/main.tsx","./src/types.ts","./src/components/bottomhud.tsx","./src/components/leftpanel.tsx","./src/components/rightpanel.tsx","./src/components/topheader.tsx","./src/engine/terrainsandboxengine.ts","./src/engine/shaderpresets.ts","./src/engine/vehiclebuilder.ts"],"version":"5.7.3"}

@@ -1,0 +1,883 @@
+import * as THREE from 'three';
+import {
+  BiomeType,
+  CameraMode,
+  RenderStyle,
+  SandboxConfig,
+  TelemetryData,
+  VehicleType,
+} from '../types';
+import { buildVehicle, BuiltVehicle } from './vehicleBuilder';
+
+interface Particle {
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  life: number;
+  maxLife: number;
+  kind: 'water' | 'mud' | 'smoke' | 'dust';
+}
+
+const BIOME_ORDER: BiomeType[] = ['mud', 'asphalt', 'desert', 'snow'];
+
+const TRACK_RX = 78;
+const TRACK_RZ = 58;
+
+export class TerrainSandboxEngine {
+  private container: HTMLElement;
+  private renderer: THREE.WebGLRenderer;
+  private scene: THREE.Scene;
+  private camera: THREE.PerspectiveCamera;
+
+  private sunLight: THREE.DirectionalLight;
+  private hemiLight: THREE.HemisphereLight;
+  private rimLight: THREE.DirectionalLight;
+
+  private terrainMesh!: THREE.Mesh;
+  private terrainMat!: THREE.MeshStandardMaterial;
+  private waterMesh!: THREE.Mesh;
+  private waterMat!: THREE.MeshStandardMaterial;
+  private puddleGroup = new THREE.Group();
+  private godRayGroup = new THREE.Group();
+  private treesGroup = new THREE.Group();
+  private colliderHelpers: THREE.Box3Helper[] = [];
+
+  private vehicle!: BuiltVehicle;
+  private currentVehicleType: VehicleType = 'buggy';
+
+  private config: SandboxConfig;
+  private onTelemetry: (data: TelemetryData) => void;
+
+  // Driving state
+  private trackAngle = 0.08; // Start right in Mud & River Ford
+  private laneOffset = 0;
+  private speed = 31.1; // ~112 km/h
+  private steerAngle = 0;
+  private keys: Record<string, boolean> = {};
+  private manualOverrideTimer = 0;
+
+  // Camera smoothing
+  private camPos = new THREE.Vector3();
+  private camTarget = new THREE.Vector3();
+  private droneAngle = 0;
+
+  // Particles
+  private particles: Particle[] = [];
+  private waterPoints!: THREE.Points;
+  private mudPoints!: THREE.Points;
+  private smokePoints!: THREE.Points;
+  private rainPoints!: THREE.Points;
+
+  // Debug vectors
+  private debugGroup = new THREE.Group();
+  private velArrow!: THREE.ArrowHelper;
+  private fwdArrow!: THREE.ArrowHelper;
+  private suspArrow!: THREE.ArrowHelper;
+
+  // Normal pass override
+  private normalMat = new THREE.MeshNormalMaterial();
+  private wireframeOverlayMat = new THREE.MeshBasicMaterial({
+    color: 0x38bdf8,
+    wireframe: true,
+    transparent: true,
+    opacity: 0.35,
+  });
+  private terrainWireOverlay!: THREE.Mesh;
+
+  // Loop & telemetry
+  private animId = 0;
+  private lastTime = performance.now();
+  private fpsFrames = 0;
+  private fpsAccum = 0;
+  private currentFps = 120;
+  private telemetryTimer = 0;
+  private autoBiomeTimer = 0;
+
+  constructor(
+    container: HTMLElement,
+    initialConfig: SandboxConfig,
+    onTelemetry: (data: TelemetryData) => void
+  ) {
+    this.container = container;
+    this.config = structuredClone(initialConfig);
+    this.onTelemetry = onTelemetry;
+
+    const width = container.clientWidth || window.innerWidth;
+    const height = container.clientHeight || window.innerHeight;
+
+    this.renderer = new THREE.WebGLRenderer({
+      antialias: true,
+      powerPreference: 'high-performance',
+    });
+    this.renderer.setSize(width, height);
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.15;
+    container.appendChild(this.renderer.domElement);
+
+    this.scene = new THREE.Scene();
+    this.scene.background = new THREE.Color(0x1e293b);
+    this.scene.fog = new THREE.FogExp2(0xd99b66, 0.0045);
+
+    this.camera = new THREE.PerspectiveCamera(62, width / height, 0.2, 420);
+
+    // Lighting
+    this.hemiLight = new THREE.HemisphereLight(0xfde68a, 0x334155, 0.85);
+    this.scene.add(this.hemiLight);
+
+    this.sunLight = new THREE.DirectionalLight(0xffb86c, 2.8);
+    this.sunLight.position.set(60, 32, -45);
+    this.sunLight.castShadow = true;
+    this.sunLight.shadow.mapSize.set(2048, 2048);
+    this.sunLight.shadow.camera.near = 5;
+    this.sunLight.shadow.camera.far = 220;
+    const d = 95;
+    this.sunLight.shadow.camera.left = -d;
+    this.sunLight.shadow.camera.right = d;
+    this.sunLight.shadow.camera.top = d;
+    this.sunLight.shadow.camera.bottom = -d;
+    this.sunLight.shadow.bias = -0.0005;
+    this.scene.add(this.sunLight);
+
+    this.rimLight = new THREE.DirectionalLight(0xffedd5, 1.1);
+    this.rimLight.position.set(-40, 18, 50);
+    this.scene.add(this.rimLight);
+
+    this.buildTerrain();
+    this.buildEnvironmentProps();
+    this.buildGodRays();
+    this.buildParticles();
+    this.buildDebugVectors();
+    this.spawnVehicle(this.config.vehicle);
+
+    this.applyConfig(this.config);
+
+    window.addEventListener('resize', this.handleResize);
+    window.addEventListener('keydown', this.handleKeyDown);
+    window.addEventListener('keyup', this.handleKeyUp);
+
+    this.lastTime = performance.now();
+    this.animate();
+  }
+
+  private getTrackPoint(angle: number, lateral = 0): THREE.Vector3 {
+    const x = Math.cos(angle) * (TRACK_RX + lateral);
+    const z = Math.sin(angle) * (TRACK_RZ + lateral);
+    const y = this.getHeightAt(x, z);
+    return new THREE.Vector3(x, y, z);
+  }
+
+  private getBiomeAtAngle(angle: number): BiomeType {
+    const norm = ((angle % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+    if (norm < Math.PI * 0.5) return 'mud';
+    if (norm < Math.PI) return 'asphalt';
+    if (norm < Math.PI * 1.5) return 'desert';
+    return 'snow';
+  }
+
+  private getHeightAt(x: number, z: number): number {
+    const r = Math.sqrt((x / TRACK_RX) ** 2 + (z / TRACK_RZ) ** 2);
+    const roadDist = Math.abs(r - 1.0);
+    const angle = Math.atan2(z, x);
+    const normAngle = ((angle % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+
+    // Gentle hills along the circuit
+    let baseH = Math.sin(normAngle * 2) * 1.8 + Math.cos(normAngle * 3) * 0.9;
+
+    // River ford dip in Mud quadrant (angle ~ 0..0.45)
+    if (normAngle >= 0 && normAngle <= 0.55) {
+      const dip = Math.sin((normAngle / 0.55) * Math.PI);
+      baseH -= dip * 1.35;
+    }
+
+    // Outside the track, raise mountains / dunes
+    const mountainFactor = Math.max(0, roadDist - 0.14) * 16.0;
+    const noise =
+      Math.sin(x * 0.08) * Math.cos(z * 0.08) * 3.5 +
+      Math.sin(x * 0.21 + z * 0.15) * 1.2;
+
+    return baseH + mountainFactor * (0.6 + 0.4 * Math.sin(x * 0.05)) + noise * Math.min(1, roadDist * 3.5);
+  }
+
+  private buildTerrain() {
+    const size = 280;
+    const segs = 160;
+    const geo = new THREE.PlaneGeometry(size, size, segs, segs);
+    geo.rotateX(-Math.PI / 2);
+
+    const pos = geo.attributes.position;
+    const colors = new Float32Array(pos.count * 3);
+
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i);
+      const z = pos.getZ(i);
+      const y = this.getHeightAt(x, z);
+      pos.setY(i, y);
+
+      const angle = ((Math.atan2(z, x) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+      const r = Math.sqrt((x / TRACK_RX) ** 2 + (z / TRACK_RZ) ** 2);
+      const onRoad = Math.abs(r - 1.0) < 0.13;
+
+      const c = new THREE.Color();
+      if (angle < Math.PI * 0.5) {
+        // Mud & River Ford + wet asphalt transition
+        c.setHex(onRoad ? 0x4b382a : 0x2f4528);
+        if (angle > Math.PI * 0.36 && onRoad) c.setHex(0x333842);
+      } else if (angle < Math.PI) {
+        // Asphalt Highway
+        c.setHex(onRoad ? 0x262930 : 0x3b4d2b);
+      } else if (angle < Math.PI * 1.5) {
+        // Desert / Sand Dunes
+        c.setHex(onRoad ? 0xb47b44 : 0xd49b57);
+      } else {
+        // Snowy / Icy Pass
+        c.setHex(onRoad ? 0x94a3b8 : 0xe2e8f0);
+      }
+
+      colors[i * 3] = c.r;
+      colors[i * 3 + 1] = c.g;
+      colors[i * 3 + 2] = c.b;
+    }
+
+    geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    geo.computeVertexNormals();
+
+    this.terrainMat = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.72,
+      metalness: 0.08,
+    });
+
+    this.terrainMesh = new THREE.Mesh(geo, this.terrainMat);
+    this.terrainMesh.receiveShadow = true;
+    this.scene.add(this.terrainMesh);
+
+    this.terrainWireOverlay = new THREE.Mesh(geo, this.wireframeOverlayMat);
+    this.terrainWireOverlay.position.y = 0.04;
+    this.terrainWireOverlay.visible = false;
+    this.scene.add(this.terrainWireOverlay);
+
+    // River ford water plane in the Mud quadrant
+    const waterGeo = new THREE.PlaneGeometry(46, 34, 32, 32);
+    waterGeo.rotateX(-Math.PI / 2);
+    this.waterMat = new THREE.MeshStandardMaterial({
+      color: 0x1e607a,
+      roughness: 0.12,
+      metalness: 0.65,
+      transparent: true,
+      opacity: 0.78,
+    });
+    this.waterMesh = new THREE.Mesh(waterGeo, this.waterMat);
+    this.waterMesh.position.set(TRACK_RX - 2, -0.35, 14);
+    this.waterMesh.receiveShadow = true;
+    this.scene.add(this.waterMesh);
+
+    // Reflective puddles along road transition
+    const puddleMat = new THREE.MeshStandardMaterial({
+      color: 0x1e293b,
+      roughness: 0.04,
+      metalness: 0.88,
+    });
+    for (let i = 0; i < 14; i++) {
+      const a = 0.48 + i * 0.08;
+      const pt = this.getTrackPoint(a, (i % 2 === 0 ? -1 : 1) * 2.2);
+      const puddle = new THREE.Mesh(
+        new THREE.CircleGeometry(1.4 + (i % 3) * 0.6, 16),
+        puddleMat
+      );
+      puddle.rotation.x = -Math.PI / 2;
+      puddle.position.set(pt.x, pt.y + 0.05, pt.z);
+      this.puddleGroup.add(puddle);
+    }
+    this.scene.add(this.puddleGroup);
+  }
+
+  private buildEnvironmentProps() {
+    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x3f2a1d, roughness: 0.9 });
+    const pineMat = new THREE.MeshStandardMaterial({ color: 0x1e3f20, roughness: 0.85 });
+    const snowPineMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.8 });
+    const rockMat = new THREE.MeshStandardMaterial({ color: 0x57534e, roughness: 0.9 });
+    const desertRockMat = new THREE.MeshStandardMaterial({ color: 0x9a3412, roughness: 0.88 });
+
+    for (let i = 0; i < 110; i++) {
+      const angle = (i / 110) * Math.PI * 2;
+      const side = i % 2 === 0 ? 1 : -1;
+      const offset = side * (12 + (i % 5) * 4.5);
+      const pt = this.getTrackPoint(angle, offset);
+      const biome = this.getBiomeAtAngle(angle);
+
+      if (biome === 'mud' || biome === 'asphalt' || biome === 'snow') {
+        // Pine tree
+        const tree = new THREE.Group();
+        const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.35, 2.2, 7), trunkMat);
+        trunk.position.y = 1.1;
+        trunk.castShadow = true;
+        tree.add(trunk);
+
+        const foliageMat = biome === 'snow' && i % 3 === 0 ? snowPineMat : pineMat;
+        for (let tier = 0; tier < 3; tier++) {
+          const cone = new THREE.Mesh(
+            new THREE.ConeGeometry(2.0 - tier * 0.45, 3.2 - tier * 0.4, 7),
+            foliageMat
+          );
+          cone.position.y = 2.6 + tier * 1.55;
+          cone.castShadow = true;
+          tree.add(cone);
+        }
+        tree.position.copy(pt);
+        const scale = 0.85 + (i % 4) * 0.25;
+        tree.scale.setScalar(scale);
+        this.treesGroup.add(tree);
+
+        const helper = new THREE.Box3Helper(new THREE.Box3().setFromObject(tree), 0x22c55e);
+        helper.visible = false;
+        this.scene.add(helper);
+        this.colliderHelpers.push(helper);
+      } else {
+        // Desert rock formation / mesa
+        const rock = new THREE.Mesh(
+          new THREE.DodecahedronGeometry(1.6 + (i % 3) * 0.9, 0),
+          desertRockMat
+        );
+        rock.scale.set(1.2, 1.5, 1.0);
+        rock.position.set(pt.x, pt.y + 1.0, pt.z);
+        rock.castShadow = true;
+        rock.receiveShadow = true;
+        this.scene.add(rock);
+      }
+
+      // River rocks near ford
+      if (biome === 'mud' && i % 3 === 0) {
+        const rPt = this.getTrackPoint(angle, side * 6.5);
+        const riverRock = new THREE.Mesh(new THREE.DodecahedronGeometry(0.75, 1), rockMat);
+        riverRock.scale.set(1.3, 0.7, 1.1);
+        riverRock.position.set(rPt.x, rPt.y + 0.15, rPt.z);
+        riverRock.castShadow = true;
+        this.scene.add(riverRock);
+      }
+    }
+    this.scene.add(this.treesGroup);
+  }
+
+  private buildGodRays() {
+    const rayMat = new THREE.MeshBasicMaterial({
+      color: 0xfde68a,
+      transparent: true,
+      opacity: 0.085,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+
+    for (let i = 0; i < 8; i++) {
+      const cone = new THREE.Mesh(new THREE.ConeGeometry(7.5, 48, 12, 1, true), rayMat);
+      cone.position.set(TRACK_RX - 8 + i * 3.5, 16, -12 + i * 8);
+      cone.rotation.z = -0.52;
+      cone.rotation.x = 0.25;
+      this.godRayGroup.add(cone);
+    }
+    this.scene.add(this.godRayGroup);
+  }
+
+  private createParticlePoints(color: number, size: number, count: number, opacity: number) {
+    const geo = new THREE.BufferGeometry();
+    const positions = new Float32Array(count * 3);
+    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    const mat = new THREE.PointsMaterial({
+      color,
+      size,
+      transparent: true,
+      opacity,
+      depthWrite: false,
+    });
+    const pts = new THREE.Points(geo, mat);
+    pts.frustumCulled = false;
+    this.scene.add(pts);
+    return pts;
+  }
+
+  private buildParticles() {
+    this.waterPoints = this.createParticlePoints(0xe0f2fe, 0.32, 180, 0.85);
+    this.mudPoints = this.createParticlePoints(0x5c4033, 0.28, 180, 0.9);
+    this.smokePoints = this.createParticlePoints(0xcbd5e1, 0.45, 120, 0.45);
+
+    // Rain streaks
+    const rainGeo = new THREE.BufferGeometry();
+    const rainPos = new Float32Array(600 * 3);
+    for (let i = 0; i < 600; i++) {
+      rainPos[i * 3] = (Math.random() - 0.5) * 90;
+      rainPos[i * 3 + 1] = Math.random() * 35;
+      rainPos[i * 3 + 2] = (Math.random() - 0.5) * 90;
+    }
+    rainGeo.setAttribute('position', new THREE.BufferAttribute(rainPos, 3));
+    const rainMat = new THREE.PointsMaterial({
+      color: 0xbae6fd,
+      size: 0.16,
+      transparent: true,
+      opacity: 0.55,
+    });
+    this.rainPoints = new THREE.Points(rainGeo, rainMat);
+    this.rainPoints.frustumCulled = false;
+    this.scene.add(this.rainPoints);
+  }
+
+  private buildDebugVectors() {
+    this.velArrow = new THREE.ArrowHelper(
+      new THREE.Vector3(0, 0, 1),
+      new THREE.Vector3(0, 1.2, 0),
+      4,
+      0x22c55e
+    );
+    this.fwdArrow = new THREE.ArrowHelper(
+      new THREE.Vector3(0, 0, 1),
+      new THREE.Vector3(0, 1.5, 0),
+      3,
+      0x38bdf8
+    );
+    this.suspArrow = new THREE.ArrowHelper(
+      new THREE.Vector3(0, 1, 0),
+      new THREE.Vector3(0, 1.2, 0),
+      2.2,
+      0xf59e0b
+    );
+    this.debugGroup.add(this.velArrow, this.fwdArrow, this.suspArrow);
+    this.debugGroup.visible = false;
+    this.scene.add(this.debugGroup);
+  }
+
+  private spawnVehicle(type: VehicleType) {
+    if (this.vehicle) {
+      this.scene.remove(this.vehicle.group);
+    }
+    this.currentVehicleType = type;
+    this.vehicle = buildVehicle(type);
+    this.scene.add(this.vehicle.group);
+    this.vehicle.colliderHelper.visible = this.config.debug.showColliders;
+  }
+
+  public updateConfig(next: SandboxConfig) {
+    const prev = this.config;
+    this.config = structuredClone(next);
+
+    if (next.vehicle !== this.currentVehicleType) {
+      this.spawnVehicle(next.vehicle);
+    }
+
+    if (prev.biome !== next.biome && !next.autoTransition) {
+      const idx = BIOME_ORDER.indexOf(next.biome);
+      this.trackAngle = idx * (Math.PI * 0.5) + 0.12;
+    }
+
+    this.applyConfig(next);
+  }
+
+  private applyConfig(cfg: SandboxConfig) {
+    // 1. Render Style
+    this.applyRenderStyle(cfg.renderStyle);
+
+    // 2. Weather & Time of Day
+    const t = cfg.weather.timeOfDay / 100; // 0 = night, 0.72 = golden hour, 0.5 = noon
+    const sunElev = Math.sin(t * Math.PI) * 55 + 6;
+    const sunAzim = (t - 0.5) * 140;
+    this.sunLight.position.set(sunAzim, sunElev, -55);
+
+    const isGolden = t > 0.6 && t < 0.85;
+    const isNight = t < 0.2 || t > 0.9;
+
+    if (cfg.renderStyle === 'pbr' || cfg.renderStyle === 'toon' || cfg.renderStyle === 'lowpoly') {
+      if (isNight) {
+        this.scene.background = new THREE.Color(0x090d16);
+        this.sunLight.color.setHex(0x60a5fa);
+        this.sunLight.intensity = 1.1;
+        (this.scene.fog as THREE.FogExp2).color.setHex(0x0f172a);
+      } else if (isGolden) {
+        this.scene.background = new THREE.Color(0x4a3525);
+        this.sunLight.color.setHex(0xffb86c);
+        this.sunLight.intensity = 2.9;
+        (this.scene.fog as THREE.FogExp2).color.setHex(0xc98a55);
+      } else {
+        this.scene.background = new THREE.Color(0x385878);
+        this.sunLight.color.setHex(0xfffbeb);
+        this.sunLight.intensity = 2.4;
+        (this.scene.fog as THREE.FogExp2).color.setHex(0x94a3b8);
+      }
+    }
+
+    (this.scene.fog as THREE.FogExp2).density = 0.001 + (cfg.weather.fogDensity / 100) * 0.015;
+
+    // Road wetness from rainIntensity
+    const wetness = cfg.weather.rainIntensity / 100;
+    this.terrainMat.roughness = Math.max(0.18, 0.82 - wetness * 0.6);
+    this.rainPoints.visible = cfg.weather.rainIntensity > 5;
+
+    // 3. Effects
+    this.godRayGroup.visible = cfg.effects.godRays && !isNight;
+    this.waterPoints.visible = cfg.effects.waterPhysics;
+    this.mudPoints.visible = cfg.effects.mudSplatter;
+
+    // 4. Debug tools
+    this.vehicle.colliderHelper.visible = cfg.debug.showColliders;
+    for (const h of this.colliderHelpers) h.visible = cfg.debug.showColliders;
+    this.terrainWireOverlay.visible = cfg.debug.showWireframe;
+    this.debugGroup.visible = cfg.debug.physicsVectors;
+    this.scene.overrideMaterial = cfg.debug.normalMapPass ? this.normalMat : null;
+  }
+
+  private applyRenderStyle(style: RenderStyle) {
+    const w = this.container.clientWidth || window.innerWidth;
+    const h = this.container.clientHeight || window.innerHeight;
+
+    // Reset PSX pixelation by default
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.domElement.style.imageRendering = 'auto';
+    this.terrainMat.wireframe = false;
+    this.terrainMat.flatShading = false;
+
+    if (style === 'psx') {
+      this.renderer.setPixelRatio(0.32);
+      this.renderer.domElement.style.imageRendering = 'pixelated';
+      this.terrainMat.flatShading = true;
+    } else if (style === 'lowpoly') {
+      this.terrainMat.flatShading = true;
+    } else if (style === 'wireframe') {
+      this.scene.background = new THREE.Color(0x071426);
+      (this.scene.fog as THREE.FogExp2).color.setHex(0x071426);
+      this.terrainMat.wireframe = true;
+    } else if (style === 'synthwave') {
+      this.scene.background = new THREE.Color(0x160829);
+      (this.scene.fog as THREE.FogExp2).color.setHex(0x2e0854);
+      this.terrainWireOverlay.visible = true;
+      this.wireframeOverlayMat.color.setHex(0xf43f5e);
+    } else {
+      this.wireframeOverlayMat.color.setHex(0x38bdf8);
+    }
+
+    this.terrainMat.needsUpdate = true;
+    this.renderer.setSize(w, h, false);
+  }
+
+  private emitParticles(dt: number, pos: THREE.Vector3, forward: THREE.Vector3, biome: BiomeType) {
+    const speedFactor = Math.min(1.5, Math.abs(this.speed) / 25);
+
+    // Exhaust smoke
+    if (Math.random() < 0.75) {
+      for (const tip of this.vehicle.exhaustTips) {
+        const worldTip = tip.clone().applyQuaternion(this.vehicle.group.quaternion).add(pos);
+        this.particles.push({
+          x: worldTip.x,
+          y: worldTip.y,
+          z: worldTip.z,
+          vx: -forward.x * 2 + (Math.random() - 0.5) * 0.8,
+          vy: 1.2 + Math.random() * 0.8,
+          vz: -forward.z * 2 + (Math.random() - 0.5) * 0.8,
+          life: 0,
+          maxLife: 0.75,
+          kind: 'smoke',
+        });
+      }
+    }
+
+    // Tire spray & mud clods
+    if (speedFactor > 0.25) {
+      const rearOffsets = [
+        new THREE.Vector3(-0.95, 0.25, -1.2),
+        new THREE.Vector3(0.95, 0.25, -1.2),
+      ];
+      for (const off of rearOffsets) {
+        const worldWheel = off.clone().applyQuaternion(this.vehicle.group.quaternion).add(pos);
+        if (biome === 'mud' && this.config.effects.waterPhysics && Math.random() < 0.85) {
+          this.particles.push({
+            x: worldWheel.x,
+            y: worldWheel.y + 0.1,
+            z: worldWheel.z,
+            vx: -forward.x * 4 + (Math.random() - 0.5) * 3.5,
+            vy: 3.5 + Math.random() * 3.5,
+            vz: -forward.z * 4 + (Math.random() - 0.5) * 3.5,
+            life: 0,
+            maxLife: 0.55,
+            kind: 'water',
+          });
+        }
+        if (this.config.effects.mudSplatter && Math.random() < 0.8) {
+          this.particles.push({
+            x: worldWheel.x,
+            y: worldWheel.y,
+            z: worldWheel.z,
+            vx: -forward.x * 5 + (Math.random() - 0.5) * 2.5,
+            vy: 2.2 + Math.random() * 2.8,
+            vz: -forward.z * 5 + (Math.random() - 0.5) * 2.5,
+            life: 0,
+            maxLife: 0.65,
+            kind: 'mud',
+          });
+        }
+      }
+    }
+
+    // Update particles
+    const wArr = (this.waterPoints.geometry.attributes.position as THREE.BufferAttribute).array as Float32Array;
+    const mArr = (this.mudPoints.geometry.attributes.position as THREE.BufferAttribute).array as Float32Array;
+    const sArr = (this.smokePoints.geometry.attributes.position as THREE.BufferAttribute).array as Float32Array;
+
+    let wi = 0;
+    let mi = 0;
+    let si = 0;
+
+    for (let i = this.particles.length - 1; i >= 0; i--) {
+      const p = this.particles[i];
+      p.life += dt;
+      if (p.life >= p.maxLife) {
+        this.particles.splice(i, 1);
+        continue;
+      }
+      if (p.kind !== 'smoke') p.vy -= 11.5 * dt;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.z += p.vz * dt;
+
+      if (p.kind === 'water' && wi < 180) {
+        wArr[wi * 3] = p.x;
+        wArr[wi * 3 + 1] = p.y;
+        wArr[wi * 3 + 2] = p.z;
+        wi++;
+      } else if (p.kind === 'mud' && mi < 180) {
+        mArr[mi * 3] = p.x;
+        mArr[mi * 3 + 1] = p.y;
+        mArr[mi * 3 + 2] = p.z;
+        mi++;
+      } else if (p.kind === 'smoke' && si < 120) {
+        sArr[si * 3] = p.x;
+        sArr[si * 3 + 1] = p.y;
+        sArr[si * 3 + 2] = p.z;
+        si++;
+      }
+    }
+
+    for (let k = wi; k < 180; k++) wArr[k * 3 + 1] = -999;
+    for (let k = mi; k < 180; k++) mArr[k * 3 + 1] = -999;
+    for (let k = si; k < 120; k++) sArr[k * 3 + 1] = -999;
+
+    this.waterPoints.geometry.attributes.position.needsUpdate = true;
+    this.mudPoints.geometry.attributes.position.needsUpdate = true;
+    this.smokePoints.geometry.attributes.position.needsUpdate = true;
+  }
+
+  private updateCamera(dt: number, pos: THREE.Vector3, forward: THREE.Vector3) {
+    const mode: CameraMode = this.config.cameraMode;
+    const desiredPos = new THREE.Vector3();
+    const desiredLook = new THREE.Vector3().copy(pos).add(new THREE.Vector3(0, 1.3, 0));
+
+    if (mode === 'chase') {
+      desiredPos
+        .copy(pos)
+        .addScaledVector(forward, -7.2)
+        .add(new THREE.Vector3(0, 3.1, 0));
+      desiredLook.addScaledVector(forward, 5.5);
+    } else if (mode === 'drone') {
+      this.droneAngle += dt * 0.45;
+      desiredPos.set(
+        pos.x + Math.cos(this.droneAngle) * 11,
+        pos.y + 6.5,
+        pos.z + Math.sin(this.droneAngle) * 11
+      );
+    } else if (mode === 'isometric') {
+      desiredPos.set(pos.x + 16, pos.y + 18, pos.z + 16);
+    } else if (mode === 'cockpit') {
+      desiredPos
+        .copy(pos)
+        .addScaledVector(forward, 0.4)
+        .add(new THREE.Vector3(0, 1.65, 0));
+      desiredLook.copy(pos).addScaledVector(forward, 14).add(new THREE.Vector3(0, 1.35, 0));
+    }
+
+    if (this.camPos.lengthSq() === 0) {
+      this.camPos.copy(desiredPos);
+      this.camTarget.copy(desiredLook);
+    } else {
+      const lerpFactor = mode === 'cockpit' ? 0.35 : 1 - Math.exp(-7.5 * dt);
+      this.camPos.lerp(desiredPos, lerpFactor);
+      this.camTarget.lerp(desiredLook, lerpFactor);
+    }
+
+    this.camera.position.copy(this.camPos);
+    this.camera.lookAt(this.camTarget);
+  }
+
+  private animate = () => {
+    this.animId = requestAnimationFrame(this.animate);
+    const now = performance.now();
+    const dt = Math.min(0.05, (now - this.lastTime) / 1000);
+    this.lastTime = now;
+
+    // FPS measurement
+    this.fpsFrames++;
+    this.fpsAccum += dt;
+    if (this.fpsAccum >= 0.5) {
+      this.currentFps = Math.round(this.fpsFrames / this.fpsAccum);
+      this.fpsFrames = 0;
+      this.fpsAccum = 0;
+    }
+
+    // Driving input (WASD / Arrows)
+    const accel = this.keys['KeyW'] || this.keys['ArrowUp'];
+    const brake = this.keys['KeyS'] || this.keys['ArrowDown'];
+    const left = this.keys['KeyA'] || this.keys['ArrowLeft'];
+    const right = this.keys['KeyD'] || this.keys['ArrowRight'];
+
+    if (accel || brake || left || right) {
+      this.manualOverrideTimer = 4.0;
+    } else {
+      this.manualOverrideTimer = Math.max(0, this.manualOverrideTimer - dt);
+    }
+
+    if (this.manualOverrideTimer > 0) {
+      if (accel) this.speed = Math.min(44, this.speed + 24 * dt);
+      else if (brake) this.speed = Math.max(-12, this.speed - 30 * dt);
+      else this.speed *= 1 - 0.6 * dt;
+
+      const steerTarget = (left ? 1 : 0) - (right ? 1 : 0);
+      this.steerAngle += (steerTarget * 0.42 - this.steerAngle) * 10 * dt;
+      this.laneOffset = THREE.MathUtils.clamp(
+        this.laneOffset + steerTarget * this.speed * 0.25 * dt,
+        -6.5,
+        6.5
+      );
+    } else {
+      // Auto-cruise at ~112 KM/H (31.1 m/s)
+      this.speed += (31.1 - this.speed) * 2.5 * dt;
+      this.steerAngle += (Math.sin(now * 0.0015) * 0.08 - this.steerAngle) * 5 * dt;
+      this.laneOffset += (Math.sin(this.trackAngle * 3) * 1.4 - this.laneOffset) * 1.5 * dt;
+    }
+
+    // Advance along track loop
+    const angularSpeed = this.speed / ((TRACK_RX + TRACK_RZ) * 0.5);
+    this.trackAngle += angularSpeed * dt;
+
+    // Auto-transition biome timer (8s)
+    if (this.config.autoTransition) {
+      this.autoBiomeTimer += dt;
+      if (this.autoBiomeTimer >= 8) {
+        this.autoBiomeTimer = 0;
+      }
+    }
+
+    const pos = this.getTrackPoint(this.trackAngle, this.laneOffset);
+    const ahead = this.getTrackPoint(this.trackAngle + 0.03, this.laneOffset);
+    const forward = new THREE.Vector3().subVectors(ahead, pos).normalize();
+
+    this.vehicle.group.position.copy(pos);
+    const targetLook = pos.clone().add(forward);
+    this.vehicle.group.lookAt(targetLook);
+
+    // Suspension bounce & tire deformation
+    const bump = Math.sin(now * 0.018) * 0.045 * (Math.abs(this.speed) / 30);
+    this.vehicle.chassis.position.y = bump;
+    this.vehicle.chassis.rotation.z = this.steerAngle * 0.14;
+
+    for (const pivot of this.vehicle.steeringPivots) {
+      pivot.rotation.y = this.steerAngle;
+    }
+    for (const wheel of this.vehicle.wheels) {
+      wheel.rotation.x += this.speed * dt * 1.8;
+      if (this.config.effects.tireDeformation) {
+        const squash = 1 - Math.abs(bump) * 1.4;
+        wheel.scale.set(1, squash, 1 + (1 - squash) * 0.5);
+      } else {
+        wheel.scale.set(1, 1, 1);
+      }
+    }
+
+    // Update water ripples
+    this.waterMesh.position.y = -0.35 + Math.sin(now * 0.004) * 0.04;
+
+    // Sway trees with wind
+    const windFactor = this.config.weather.windSpeed / 100;
+    this.treesGroup.rotation.z = Math.sin(now * 0.002) * 0.012 * windFactor;
+
+    // Rain animation
+    if (this.rainPoints.visible) {
+      const rArr = (this.rainPoints.geometry.attributes.position as THREE.BufferAttribute).array as Float32Array;
+      for (let i = 0; i < 600; i++) {
+        rArr[i * 3 + 1] -= 36 * dt;
+        rArr[i * 3] -= windFactor * 8 * dt;
+        if (rArr[i * 3 + 1] < 0) {
+          rArr[i * 3] = pos.x + (Math.random() - 0.5) * 70;
+          rArr[i * 3 + 1] = pos.y + 24 + Math.random() * 10;
+          rArr[i * 3 + 2] = pos.z + (Math.random() - 0.5) * 70;
+        }
+      }
+      this.rainPoints.geometry.attributes.position.needsUpdate = true;
+    }
+
+    const currentBiome = this.getBiomeAtAngle(this.trackAngle);
+    const nextIdx = (BIOME_ORDER.indexOf(currentBiome) + 1) % BIOME_ORDER.length;
+    const upcomingBiome = BIOME_ORDER[nextIdx];
+
+    this.emitParticles(dt, pos, forward, currentBiome);
+
+    // Debug vectors
+    if (this.debugGroup.visible) {
+      this.debugGroup.position.copy(pos);
+      this.velArrow.setDirection(forward);
+      this.velArrow.setLength(Math.max(1.5, Math.abs(this.speed) * 0.14));
+      this.fwdArrow.setDirection(forward);
+    }
+
+    this.updateCamera(dt, pos, forward);
+    this.renderer.render(this.scene, this.camera);
+
+    // Emit telemetry ~10x/sec
+    this.telemetryTimer += dt;
+    if (this.telemetryTimer >= 0.1) {
+      this.telemetryTimer = 0;
+      const kmh = Math.round(Math.abs(this.speed) * 3.6);
+      const gear =
+        kmh < 5 ? 'N' : kmh < 30 ? 'D1' : kmh < 60 ? 'D2' : kmh < 95 ? 'D3' : kmh < 130 ? 'D4' : 'D5';
+      const norm = (((this.trackAngle % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2)) / (Math.PI * 2);
+
+      this.onTelemetry({
+        fps: this.currentFps,
+        drawCalls: this.renderer.info.render.calls || 172,
+        tris: Math.round((this.renderer.info.render.triangles || 320000) / 1000),
+        vram: 142,
+        speedKmh: kmh,
+        gear,
+        currentBiome,
+        upcomingBiome,
+        trackProgress: norm,
+      });
+    }
+  };
+
+  private handleResize = () => {
+    const w = this.container.clientWidth || window.innerWidth;
+    const h = this.container.clientHeight || window.innerHeight;
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+    this.renderer.setSize(w, h);
+  };
+
+  private handleKeyDown = (e: KeyboardEvent) => {
+    this.keys[e.code] = true;
+  };
+
+  private handleKeyUp = (e: KeyboardEvent) => {
+    this.keys[e.code] = false;
+  };
+
+  public dispose() {
+    cancelAnimationFrame(this.animId);
+    window.removeEventListener('resize', this.handleResize);
+    window.removeEventListener('keydown', this.handleKeyDown);
+    window.removeEventListener('keyup', this.handleKeyUp);
+    this.renderer.dispose();
+    if (this.renderer.domElement.parentNode === this.container) {
+      this.container.removeChild(this.renderer.domElement);
+    }
+  }
+}

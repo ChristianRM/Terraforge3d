@@ -153,7 +153,7 @@ export class TerrainSandboxEngine {
     this.scene.environmentIntensity = 0.55;
     pmrem.dispose();
 
-    this.camera = new THREE.PerspectiveCamera(62, width / height, 0.2, 420);
+    this.camera = new THREE.PerspectiveCamera(this.isMobile ? 70 : 62, width / height, 0.2, 420);
 
     // Adaptive Post-Processing Composer (Bloom with high threshold to avoid snow/sky glare)
     this.composer = new EffectComposer(this.renderer);
@@ -863,23 +863,31 @@ export class TerrainSandboxEngine {
   private updateCamera(dt: number, pos: THREE.Vector3, forward: THREE.Vector3) {
     const mode: CameraMode = this.config.cameraMode;
     const desiredPos = new THREE.Vector3();
-    const desiredLook = new THREE.Vector3().copy(pos).add(new THREE.Vector3(0, 1.3, 0));
+    // On mobile portrait, bias look target slightly lower so the car sits in the upper visible 65% above the dock
+    const mobileYBias = this.isMobile ? -1.15 : 0;
+    const desiredLook = new THREE.Vector3()
+      .copy(pos)
+      .add(new THREE.Vector3(0, 1.3 + mobileYBias, 0));
 
     if (mode === 'chase') {
       desiredPos
         .copy(pos)
-        .addScaledVector(forward, -7.2)
-        .add(new THREE.Vector3(0, 3.1, 0));
+        .addScaledVector(forward, this.isMobile ? -8.4 : -7.2)
+        .add(new THREE.Vector3(0, this.isMobile ? 3.5 : 3.1, 0));
       desiredLook.addScaledVector(forward, 5.5);
     } else if (mode === 'drone') {
       this.droneAngle += dt * 0.45;
+      const radius = this.isMobile ? 12.2 : 9.8;
       desiredPos.set(
-        pos.x + Math.cos(this.droneAngle) * 11,
-        pos.y + 6.5,
-        pos.z + Math.sin(this.droneAngle) * 11
+        pos.x + Math.cos(this.droneAngle) * radius,
+        pos.y + (this.isMobile ? 5.8 : 4.8),
+        pos.z + Math.sin(this.droneAngle) * radius
       );
+      desiredLook.copy(pos).addScaledVector(forward, 1.8).add(new THREE.Vector3(0, 1.1 + mobileYBias, 0));
     } else if (mode === 'isometric') {
-      desiredPos.set(pos.x + 16, pos.y + 18, pos.z + 16);
+      const isoDist = this.isMobile ? 14.5 : 13.5;
+      desiredPos.set(pos.x + isoDist, pos.y + isoDist * 1.15, pos.z + isoDist);
+      desiredLook.copy(pos).add(new THREE.Vector3(0, 0.9 + (this.isMobile ? -1.6 : 0), 0));
     } else if (mode === 'cockpit') {
       desiredPos
         .copy(pos)
@@ -1130,6 +1138,7 @@ export class TerrainSandboxEngine {
     const w = this.container.clientWidth || window.innerWidth;
     const h = this.container.clientHeight || window.innerHeight;
     this.isMobile = w < 768;
+    this.camera.fov = this.isMobile ? 70 : 62;
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h);

@@ -788,7 +788,7 @@ export class TerrainSandboxEngine {
 
   private cacheVehicleMaterials() {
     this.vehicle.group.traverse((obj) => {
-      if ((obj as THREE.Mesh).isMesh) {
+      if ((obj as THREE.Mesh).isMesh && !obj.userData.isHelper) {
         const mesh = obj as THREE.Mesh;
         if (!mesh.userData.originalMaterial) {
           mesh.userData.originalMaterial = mesh.material;
@@ -836,6 +836,7 @@ export class TerrainSandboxEngine {
         depthWrite: false,
       });
       const flame = new THREE.Mesh(flameGeo, flameMat);
+      flame.userData.isHelper = true;
       flame.position.copy(tip).add(new THREE.Vector3(0, 0, -0.45));
       flame.visible = false;
       this.vehicle.chassis.add(flame);
@@ -853,26 +854,29 @@ export class TerrainSandboxEngine {
     this.scene.add(this.vehicle.group);
     this.vehicle.colliderHelper.visible = this.config.debug.showColliders;
 
-    // Grounded contact shadow decal directly beneath the chassis
+    // Grounded contact shadow decal directly beneath the chassis (fades to 0% well before edges)
     const csCanvas = document.createElement('canvas');
     csCanvas.width = 128;
     csCanvas.height = 128;
     const csCtx = csCanvas.getContext('2d')!;
-    const csGrad = csCtx.createRadialGradient(64, 64, 8, 64, 64, 60);
-    csGrad.addColorStop(0, 'rgba(0,0,0,0.68)');
-    csGrad.addColorStop(0.6, 'rgba(0,0,0,0.28)');
+    const csGrad = csCtx.createRadialGradient(64, 64, 4, 64, 64, 48);
+    csGrad.addColorStop(0, 'rgba(0,0,0,0.58)');
+    csGrad.addColorStop(0.55, 'rgba(0,0,0,0.18)');
     csGrad.addColorStop(1, 'rgba(0,0,0,0)');
     csCtx.fillStyle = csGrad;
     csCtx.fillRect(0, 0, 128, 128);
     const csTex = new THREE.CanvasTexture(csCanvas);
     this.contactShadowMesh = new THREE.Mesh(
-      new THREE.PlaneGeometry(2.7, 4.4),
+      new THREE.PlaneGeometry(2.6, 4.3),
       new THREE.MeshBasicMaterial({
         map: csTex,
         transparent: true,
         depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
       })
     );
+    this.contactShadowMesh.userData.isHelper = true;
     this.contactShadowMesh.rotation.x = -Math.PI / 2;
     this.contactShadowMesh.position.y = 0.06;
     this.vehicle.group.add(this.contactShadowMesh);
@@ -924,7 +928,7 @@ export class TerrainSandboxEngine {
     let meshIdx = 0;
 
     this.vehicle.group.traverse((obj) => {
-      if (!(obj as THREE.Mesh).isMesh) return;
+      if (!(obj as THREE.Mesh).isMesh || obj.userData.isHelper) return;
       const mesh = obj as THREE.Mesh;
       const orig = mesh.userData.originalMaterial as THREE.Material | THREE.Material[] | undefined;
       if (!orig) return;
@@ -1014,12 +1018,20 @@ export class TerrainSandboxEngine {
         mesh.add(edges);
         this.tempVehicleEdges.push(edges);
       } else if (style === 'wireframe') {
-        const wireMat = new THREE.MeshBasicMaterial({
-          color: 0x38bdf8,
-          wireframe: true,
+        const coreMat = new THREE.MeshBasicMaterial({
+          color: 0x071426,
+          polygonOffset: true,
+          polygonOffsetFactor: 1,
+          polygonOffsetUnits: 1,
         });
-        mesh.material = wireMat;
-        this.tempVehicleMaterials.push(wireMat);
+        mesh.material = coreMat;
+        this.tempVehicleMaterials.push(coreMat);
+
+        const edgeGeo = new THREE.EdgesGeometry(mesh.geometry, 26);
+        const edgeMat = new THREE.LineBasicMaterial({ color: 0x38bdf8 });
+        const edges = new THREE.LineSegments(edgeGeo, edgeMat);
+        mesh.add(edges);
+        this.tempVehicleEdges.push(edges);
       }
 
       meshIdx++;
@@ -1172,12 +1184,24 @@ export class TerrainSandboxEngine {
     this.godRayGroup.visible = L.volumetricFog && cfg.effects.godRays && !isNight && !cfg.debug.normalMapPass;
 
     // 10. Emissive Bloom (additive light halos + emissive boost, 100% mobile-safe)
-    const bloomOn = L.emissiveBloom && cfg.effects.bloom && !cfg.debug.normalMapPass;
+    const bloomOn =
+      L.emissiveBloom &&
+      cfg.effects.bloom &&
+      !cfg.debug.normalMapPass &&
+      cfg.renderStyle !== 'wireframe';
     for (const halo of this.bloomSprites) {
       halo.visible = bloomOn;
     }
     for (const tl of this.vehicle.taillights) {
       (tl.material as THREE.MeshStandardMaterial).emissiveIntensity = bloomOn ? 2.6 : 0.6;
+    }
+
+    // Hide contact shadow in Wireframe / Synthwave / Normal Pass so no box appears
+    if (this.contactShadowMesh) {
+      this.contactShadowMesh.visible =
+        cfg.renderStyle !== 'wireframe' &&
+        cfg.renderStyle !== 'synthwave' &&
+        !cfg.debug.normalMapPass;
     }
 
     // 11. ACES Tone Mapping

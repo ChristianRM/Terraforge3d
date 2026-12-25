@@ -42,13 +42,30 @@ export interface DebugConfig {
   physicsVectors: boolean;
 }
 
+export interface RenderLayersConfig {
+  proceduralNoise: boolean;
+  normalMapping: boolean;
+  roughnessMap: boolean;
+  ambientOcclusion: boolean;
+  softShadows: boolean;
+  fresnelRim: boolean;
+  planarReflection: boolean;
+  waterCaustics: boolean;
+  volumetricFog: boolean;
+  emissiveBloom: boolean;
+  acesToneMapping: boolean;
+}
+
 export interface SandboxConfig {
   renderStyle: RenderStyle;
   postFilter: PostFilter;
   biome: BiomeType;
   autoTransition: boolean;
+  compareWipe: boolean;
+  compareSplit: number; // 0..100
   weather: WeatherConfig;
   effects: EffectsConfig;
+  layers: RenderLayersConfig;
   cameraMode: CameraMode;
   vehicle: VehicleType;
   debug: DebugConfig;

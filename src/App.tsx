@@ -23,6 +23,8 @@ const INITIAL_CONFIG: SandboxConfig = {
   postFilter: 'none',
   biome: 'mud',
   autoTransition: true,
+  compareWipe: false,
+  compareSplit: 50,
   weather: {
     timeOfDay: 72,
     rainIntensity: 45,
@@ -35,6 +37,19 @@ const INITIAL_CONFIG: SandboxConfig = {
     godRays: true,
     tireDeformation: true,
     bloom: true,
+  },
+  layers: {
+    proceduralNoise: true,
+    normalMapping: true,
+    roughnessMap: true,
+    ambientOcclusion: true,
+    softShadows: true,
+    fresnelRim: true,
+    planarReflection: true,
+    waterCaustics: true,
+    volumetricFog: true,
+    emissiveBloom: true,
+    acesToneMapping: true,
   },
   cameraMode: 'chase',
   vehicle: 'buggy',
@@ -68,6 +83,7 @@ function getInitialConfig(): SandboxConfig {
         ...decoded,
         weather: { ...INITIAL_CONFIG.weather, ...decoded.weather },
         effects: { ...INITIAL_CONFIG.effects, ...decoded.effects },
+        layers: { ...INITIAL_CONFIG.layers, ...decoded.layers },
         debug: { ...INITIAL_CONFIG.debug, ...decoded.debug },
       };
     }
@@ -88,6 +104,11 @@ export function App() {
   const [promptOpen, setPromptOpen] = useState(false);
   const [promptLang, setPromptLang] = useState<'es' | 'en'>('es');
   const [mobilePanel, setMobilePanel] = useState<'none' | 'left' | 'right'>('none');
+  const [draggingWipe, setDraggingWipe] = useState(false);
+
+  const syncedTelemetry: TelemetryData = config.autoTransition
+    ? telemetry
+    : { ...telemetry, currentBiome: config.biome };
 
   useEffect(() => {
     if (!viewportRef.current) return;
@@ -152,11 +173,51 @@ export function App() {
       {/* Subtle cinematic vignette */}
       <div className="pointer-events-none fixed inset-0 bg-[radial-gradient(circle_at_center,transparent_58%,rgba(2,6,23,0.48)_100%)]" />
 
+      {/* Before / After Compare Wipe Draggable Divider */}
+      {config.compareWipe && (
+        <div
+          className="fixed inset-0 z-10 pointer-events-auto cursor-ew-resize"
+          onPointerDown={() => setDraggingWipe(true)}
+          onPointerUp={() => setDraggingWipe(false)}
+          onPointerLeave={() => setDraggingWipe(false)}
+          onPointerMove={(e) => {
+            if (!draggingWipe) return;
+            const pct = Math.max(5, Math.min(95, (e.clientX / window.innerWidth) * 100));
+            setConfig((prev) => ({ ...prev, compareSplit: pct }));
+          }}
+          onClick={(e) => {
+            const pct = Math.max(5, Math.min(95, (e.clientX / window.innerWidth) * 100));
+            setConfig((prev) => ({ ...prev, compareSplit: pct }));
+          }}
+        >
+          <div
+            style={{ left: `${config.compareSplit}%` }}
+            className="absolute top-0 bottom-0 w-0.5 -translate-x-1/2 bg-cyan-400 shadow-[0_0_12px_rgba(34,211,238,0.9)]"
+          >
+            <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 flex h-9 w-9 items-center justify-center rounded-full border-2 border-cyan-300 bg-slate-950/90 font-mono-tech text-xs font-bold text-cyan-200 shadow-lg">
+              ⇆
+            </div>
+            <span className="absolute top-24 right-3 rounded bg-slate-950/80 px-2 py-0.5 font-mono-tech text-[9px] font-bold text-slate-300 border border-white/15 whitespace-nowrap">
+              RAW FLAT
+            </span>
+            <span className="absolute top-24 left-3 rounded bg-cyan-950/85 px-2 py-0.5 font-mono-tech text-[9px] font-bold text-cyan-300 border border-cyan-400/40 whitespace-nowrap">
+              RENDER STACK
+            </span>
+          </div>
+        </div>
+      )}
+
       {/* Non-overlapping Flex Layout Shell */}
       <div className="pointer-events-none relative z-20 flex h-full w-full flex-col justify-between">
         {/* Top Header */}
         <div>
-          <TopHeader telemetry={telemetry} />
+          <TopHeader
+            telemetry={syncedTelemetry}
+            compareWipe={config.compareWipe}
+            onToggleCompare={() =>
+              setConfig((prev) => ({ ...prev, compareWipe: !prev.compareWipe }))
+            }
+          />
 
           {/* Mobile Panel Toggles (hidden on lg+ desktop) */}
           <div className="pointer-events-auto flex items-center justify-between gap-2 px-3 pt-2 lg:hidden">
@@ -186,7 +247,7 @@ export function App() {
         </div>
 
         {/* Middle Viewport & Panels Area */}
-        <div className="relative flex min-h-0 flex-1 items-start justify-between px-3 py-2 lg:px-4 lg:py-3">
+        <div className="relative flex min-h-0 flex-1 items-end lg:items-start justify-between px-3 py-2 lg:px-4 lg:py-3">
           {/* Desktop Left Panel */}
           <div className="hidden lg:block h-full">
             <LeftPanel
@@ -198,9 +259,9 @@ export function App() {
             />
           </div>
 
-          {/* Mobile Active Panel (fits strictly between toggle bar and BottomHud) */}
+          {/* Mobile Active Panel (bottom sheet ~56dvh so 3D scene stays visible above) */}
           {mobilePanel !== 'none' && (
-            <div className="mx-auto flex h-full w-full max-w-md flex-col lg:hidden">
+            <div className="mx-auto flex w-full max-w-md flex-col justify-end lg:hidden">
               {mobilePanel === 'left' ? (
                 <LeftPanel
                   config={config}
@@ -222,7 +283,7 @@ export function App() {
         </div>
 
         {/* Bottom HUD */}
-        <BottomHud telemetry={telemetry} />
+        <BottomHud telemetry={syncedTelemetry} />
       </div>
 
       {/* Toast Notification */}

@@ -46,8 +46,13 @@ export class TerrainSandboxEngine {
 
   private terrainMesh!: THREE.Mesh;
   private terrainMat!: THREE.MeshStandardMaterial;
+  private terrainBaseColors!: Float32Array;
+  private terrainNoisyColors!: Float32Array;
+  private terrainBumpTex!: THREE.CanvasTexture;
   private waterMesh!: THREE.Mesh;
   private waterMat!: THREE.MeshStandardMaterial;
+  private causticsMesh!: THREE.Mesh;
+  private activeFog: THREE.FogExp2;
   private puddleGroup = new THREE.Group();
   private godRayGroup = new THREE.Group();
   private treesGroup = new THREE.Group();
@@ -102,7 +107,6 @@ export class TerrainSandboxEngine {
   private fpsAccum = 0;
   private currentFps = 120;
   private telemetryTimer = 0;
-  private autoBiomeTimer = 0;
 
   constructor(
     container: HTMLElement,
@@ -133,7 +137,8 @@ export class TerrainSandboxEngine {
 
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0x1e293b);
-    this.scene.fog = new THREE.FogExp2(0xd99b66, 0.0045);
+    this.activeFog = new THREE.FogExp2(0xd99b66, 0.0045);
+    this.scene.fog = this.activeFog;
 
     // Lightweight HDRI environment reflections for PBR & wet puddles
     const pmrem = new THREE.PMREMGenerator(this.renderer);
@@ -241,7 +246,8 @@ export class TerrainSandboxEngine {
     geo.rotateX(-Math.PI / 2);
 
     const pos = geo.attributes.position;
-    const colors = new Float32Array(pos.count * 3);
+    const noisyColors = new Float32Array(pos.count * 3);
+    const baseColors = new Float32Array(pos.count * 3);
 
     for (let i = 0; i < pos.count; i++) {
       const x = pos.getX(i);
@@ -255,32 +261,57 @@ export class TerrainSandboxEngine {
 
       const c = new THREE.Color();
       if (angle < Math.PI * 0.5) {
-        // Mud & River Ford + wet asphalt transition
         c.setHex(onRoad ? 0x4b382a : 0x2f4528);
         if (angle > Math.PI * 0.36 && onRoad) c.setHex(0x333842);
       } else if (angle < Math.PI) {
-        // Asphalt Highway
         c.setHex(onRoad ? 0x262930 : 0x3b4d2b);
       } else if (angle < Math.PI * 1.5) {
-        // Desert / Sand Dunes
         c.setHex(onRoad ? 0xb47b44 : 0xd49b57);
       } else {
-        // Snowy / Icy Pass
         c.setHex(onRoad ? 0x94a3b8 : 0xe2e8f0);
       }
 
-      colors[i * 3] = c.r;
-      colors[i * 3 + 1] = c.g;
-      colors[i * 3 + 2] = c.b;
+      baseColors[i * 3] = c.r;
+      baseColors[i * 3 + 1] = c.g;
+      baseColors[i * 3 + 2] = c.b;
+
+      // Procedural micro-noise variation
+      const n = (Math.sin(x * 0.65) * Math.cos(z * 0.65) + Math.sin((x + z) * 1.3)) * 0.045;
+      noisyColors[i * 3] = THREE.MathUtils.clamp(c.r + n, 0, 1);
+      noisyColors[i * 3 + 1] = THREE.MathUtils.clamp(c.g + n, 0, 1);
+      noisyColors[i * 3 + 2] = THREE.MathUtils.clamp(c.b + n, 0, 1);
     }
 
-    geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    this.terrainBaseColors = baseColors;
+    this.terrainNoisyColors = noisyColors;
+    geo.setAttribute('color', new THREE.BufferAttribute(noisyColors.slice(), 3));
     geo.computeVertexNormals();
+
+    // Procedural bump/normal texture for surface cracks & bumps
+    const bCanvas = document.createElement('canvas');
+    bCanvas.width = 128;
+    bCanvas.height = 128;
+    const bCtx = bCanvas.getContext('2d')!;
+    const img = bCtx.createImageData(128, 128);
+    for (let i = 0; i < img.data.length; i += 4) {
+      const v = 100 + Math.floor(Math.random() * 110);
+      img.data[i] = v;
+      img.data[i + 1] = v;
+      img.data[i + 2] = v;
+      img.data[i + 3] = 255;
+    }
+    bCtx.putImageData(img, 0, 0);
+    this.terrainBumpTex = new THREE.CanvasTexture(bCanvas);
+    this.terrainBumpTex.wrapS = THREE.RepeatWrapping;
+    this.terrainBumpTex.wrapT = THREE.RepeatWrapping;
+    this.terrainBumpTex.repeat.set(28, 28);
 
     this.terrainMat = new THREE.MeshStandardMaterial({
       vertexColors: true,
       roughness: 0.72,
       metalness: 0.08,
+      bumpMap: this.terrainBumpTex,
+      bumpScale: 0.35,
     });
 
     this.terrainMesh = new THREE.Mesh(geo, this.terrainMat);
@@ -306,6 +337,21 @@ export class TerrainSandboxEngine {
     this.waterMesh.position.set(TRACK_RX - 2, -0.35, 14);
     this.waterMesh.receiveShadow = true;
     this.scene.add(this.waterMesh);
+
+    // Animated water caustics ripple plane
+    const causticsGeo = new THREE.PlaneGeometry(42, 30, 16, 16);
+    causticsGeo.rotateX(-Math.PI / 2);
+    const causticsMat = new THREE.MeshBasicMaterial({
+      color: 0x7dd3fc,
+      wireframe: true,
+      transparent: true,
+      opacity: 0.22,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    this.causticsMesh = new THREE.Mesh(causticsGeo, causticsMat);
+    this.causticsMesh.position.set(TRACK_RX - 2, -0.28, 14);
+    this.scene.add(this.causticsMesh);
 
     // Reflective puddles along road transition
     const puddleMat = new THREE.MeshStandardMaterial({
@@ -498,9 +544,9 @@ export class TerrainSandboxEngine {
       this.spawnVehicle(next.vehicle);
     }
 
-    if (prev.biome !== next.biome && !next.autoTransition) {
+    if (prev.biome !== next.biome) {
       const idx = BIOME_ORDER.indexOf(next.biome);
-      this.trackAngle = idx * (Math.PI * 0.5) + 0.12;
+      this.trackAngle = idx * (Math.PI * 0.5) + 0.14;
     }
 
     this.applyConfig(next);
@@ -524,29 +570,85 @@ export class TerrainSandboxEngine {
         this.scene.background = new THREE.Color(0x090d16);
         this.sunLight.color.setHex(0x60a5fa);
         this.sunLight.intensity = 1.1;
-        (this.scene.fog as THREE.FogExp2).color.setHex(0x0f172a);
+        this.activeFog.color.setHex(0x0f172a);
       } else if (isGolden) {
         this.scene.background = new THREE.Color(0x4a3525);
         this.sunLight.color.setHex(0xffb86c);
         this.sunLight.intensity = 2.9;
-        (this.scene.fog as THREE.FogExp2).color.setHex(0xc98a55);
+        this.activeFog.color.setHex(0xc98a55);
       } else {
         this.scene.background = new THREE.Color(0x385878);
         this.sunLight.color.setHex(0xfffbeb);
         this.sunLight.intensity = 2.4;
-        (this.scene.fog as THREE.FogExp2).color.setHex(0x94a3b8);
+        this.activeFog.color.setHex(0x94a3b8);
       }
     }
 
-    (this.scene.fog as THREE.FogExp2).density = 0.001 + (cfg.weather.fogDensity / 100) * 0.015;
+    // 2b. Apply 11 Deconstruct Render Layers
+    const L = cfg.layers;
 
-    // Road wetness from rainIntensity
+    // 1. Procedural Noise
+    const colorAttr = this.terrainMesh.geometry.attributes.color as THREE.BufferAttribute;
+    (colorAttr.array as Float32Array).set(
+      L.proceduralNoise ? this.terrainNoisyColors : this.terrainBaseColors
+    );
+    colorAttr.needsUpdate = true;
+
+    // 2. Normal Mapping
+    this.terrainMat.bumpMap = L.normalMapping ? this.terrainBumpTex : null;
+    this.terrainMat.bumpScale = L.normalMapping ? 0.35 : 0;
+    this.terrainMat.needsUpdate = true;
+
+    // 3. Roughness Map (wetness + HDRI metallic/matte separation)
     const wetness = cfg.weather.rainIntensity / 100;
-    this.terrainMat.roughness = Math.max(0.18, 0.82 - wetness * 0.6);
+    this.terrainMat.roughness = L.roughnessMap ? Math.max(0.18, 0.82 - wetness * 0.6) : 0.92;
+    this.scene.environmentIntensity = L.roughnessMap ? 0.6 : 0.08;
+
+    // 4. Ambient Occlusion (hemisphere ground contrast)
+    this.hemiLight.intensity = L.ambientOcclusion ? 0.85 : 1.15;
+    this.hemiLight.groundColor.setHex(L.ambientOcclusion ? 0x1e293b : 0x94a3b8);
+
+    // 5. Soft Directional Shadows
+    this.renderer.shadowMap.enabled = L.softShadows;
+    this.sunLight.castShadow = L.softShadows;
+
+    // 6. Fresnel Rim Light
+    this.rimLight.intensity = L.fresnelRim ? 1.25 : 0;
+
+    // 7. Planar Reflection
+    this.puddleGroup.visible = L.planarReflection;
+    this.waterMat.metalness = L.planarReflection ? 0.72 : 0.1;
+    this.waterMat.roughness = L.planarReflection ? 0.08 : 0.55;
+
+    // 8. Water Caustics
+    this.causticsMesh.visible = L.waterCaustics;
+
+    // 9. Volumetric Fog & God Rays
+    this.activeFog.density = L.volumetricFog
+      ? 0.001 + (cfg.weather.fogDensity / 100) * 0.015
+      : 0;
+    this.scene.fog = L.volumetricFog ? this.activeFog : null;
+    this.godRayGroup.visible = L.volumetricFog && cfg.effects.godRays && !isNight;
+
+    // 10. Emissive Bloom
+    const bloomOn = L.emissiveBloom && cfg.effects.bloom;
+    this.bloomPass.strength = bloomOn
+      ? cfg.renderStyle === 'synthwave'
+        ? 0.72
+        : 0.42
+      : 0;
+    for (const tl of this.vehicle.taillights) {
+      (tl.material as THREE.MeshStandardMaterial).emissiveIntensity = L.emissiveBloom ? 3.2 : 0.6;
+    }
+
+    // 11. ACES Tone Mapping
+    this.renderer.toneMapping = L.acesToneMapping
+      ? THREE.ACESFilmicToneMapping
+      : THREE.NoToneMapping;
+
     this.rainPoints.visible = cfg.weather.rainIntensity > 5;
 
     // 3. Effects
-    this.godRayGroup.visible = cfg.effects.godRays && !isNight;
     this.waterPoints.visible = cfg.effects.waterPhysics;
     this.mudPoints.visible = cfg.effects.mudSplatter;
 
@@ -794,11 +896,14 @@ export class TerrainSandboxEngine {
     const angularSpeed = this.speed / ((TRACK_RX + TRACK_RZ) * 0.5);
     this.trackAngle += angularSpeed * dt;
 
-    // Auto-transition biome timer (8s)
-    if (this.config.autoTransition) {
-      this.autoBiomeTimer += dt;
-      if (this.autoBiomeTimer >= 8) {
-        this.autoBiomeTimer = 0;
+    // Keep car within the manually selected biome when Auto-Transition is paused
+    if (!this.config.autoTransition) {
+      const bIdx = BIOME_ORDER.indexOf(this.config.biome);
+      const minA = bIdx * (Math.PI * 0.5) + 0.06;
+      const maxA = (bIdx + 1) * (Math.PI * 0.5) - 0.06;
+      const norm = ((this.trackAngle % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+      if (norm < minA || norm > maxA) {
+        this.trackAngle = minA;
       }
     }
 
@@ -828,8 +933,12 @@ export class TerrainSandboxEngine {
       }
     }
 
-    // Update water ripples
+    // Update water ripples & caustics
     this.waterMesh.position.y = -0.35 + Math.sin(now * 0.004) * 0.04;
+    if (this.causticsMesh.visible) {
+      this.causticsMesh.position.x = TRACK_RX - 2 + Math.sin(now * 0.002) * 1.2;
+      this.causticsMesh.position.z = 14 + Math.cos(now * 0.0025) * 1.2;
+    }
 
     // Sway trees with wind
     const windFactor = this.config.weather.windSpeed / 100;
@@ -865,7 +974,67 @@ export class TerrainSandboxEngine {
     }
 
     this.updateCamera(dt, pos, forward);
-    if (this.config.renderStyle !== 'psx' && (this.config.effects.bloom || this.config.renderStyle === 'synthwave')) {
+
+    if (this.config.compareWipe) {
+      const w = this.container.clientWidth || window.innerWidth;
+      const h = this.container.clientHeight || window.innerHeight;
+      const splitX = Math.round((this.config.compareSplit / 100) * w);
+
+      this.renderer.setScissorTest(true);
+
+      // Left side: Raw Flat Baseline
+      if (splitX > 0) {
+        const prevSun = this.sunLight.intensity;
+        const prevRim = this.rimLight.intensity;
+        const prevHemi = this.hemiLight.intensity;
+        const prevEnv = this.scene.environmentIntensity;
+        const prevFog = this.scene.fog;
+        const prevTone = this.renderer.toneMapping;
+        const prevShadow = this.renderer.shadowMap.enabled;
+        const prevGod = this.godRayGroup.visible;
+
+        this.sunLight.intensity = 0;
+        this.rimLight.intensity = 0;
+        this.hemiLight.intensity = 1.6;
+        this.scene.environmentIntensity = 0;
+        this.scene.fog = null;
+        this.renderer.toneMapping = THREE.NoToneMapping;
+        this.renderer.shadowMap.enabled = false;
+        this.godRayGroup.visible = false;
+
+        this.renderer.setScissor(0, 0, splitX, h);
+        this.renderer.render(this.scene, this.camera);
+
+        this.sunLight.intensity = prevSun;
+        this.rimLight.intensity = prevRim;
+        this.hemiLight.intensity = prevHemi;
+        this.scene.environmentIntensity = prevEnv;
+        this.scene.fog = prevFog;
+        this.renderer.toneMapping = prevTone;
+        this.renderer.shadowMap.enabled = prevShadow;
+        this.godRayGroup.visible = prevGod;
+      }
+
+      // Right side: Full Active Render Stack
+      if (splitX < w) {
+        this.renderer.setScissor(splitX, 0, w - splitX, h);
+        if (
+          this.config.renderStyle !== 'psx' &&
+          ((this.config.layers.emissiveBloom && this.config.effects.bloom) ||
+            this.config.renderStyle === 'synthwave')
+        ) {
+          this.composer.render();
+        } else {
+          this.renderer.render(this.scene, this.camera);
+        }
+      }
+
+      this.renderer.setScissorTest(false);
+    } else if (
+      this.config.renderStyle !== 'psx' &&
+      ((this.config.layers.emissiveBloom && this.config.effects.bloom) ||
+        this.config.renderStyle === 'synthwave')
+    ) {
       this.composer.render();
     } else {
       this.renderer.render(this.scene, this.camera);

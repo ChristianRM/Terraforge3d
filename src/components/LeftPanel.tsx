@@ -1,7 +1,7 @@
 import React from 'react';
-import { Code2, Copy, Shuffle, Sparkles, Wand2 } from 'lucide-react';
-import { BiomeType, PostFilter, RenderStyle, SandboxConfig } from '../types';
-import { STARTER_PRESETS, createRandomConfig } from '../engine/promptBuilder';
+import { Code2, Copy, Layers, Pause, Play, Shuffle, Sparkles, Wand2 } from 'lucide-react';
+import { BiomeType, PostFilter, RenderLayersConfig, RenderStyle, SandboxConfig } from '../types';
+import { RENDER_LAYER_DEFS, STARTER_PRESETS, createRandomConfig } from '../engine/promptBuilder';
 
 interface LeftPanelProps {
   config: SandboxConfig;
@@ -58,8 +58,14 @@ export const LeftPanel: React.FC<LeftPanelProps> = ({
       effects: { ...prev.effects, [key]: !prev.effects[key] },
     }));
 
+  const toggleLayer = (key: keyof RenderLayersConfig) =>
+    onChange((prev) => ({
+      ...prev,
+      layers: { ...prev.layers, [key]: !prev.layers[key] },
+    }));
+
   return (
-    <aside className="pointer-events-auto panel-scroll flex max-h-full lg:max-h-[calc(100vh-140px)] w-full lg:w-72 flex-col gap-3 overflow-y-auto overscroll-contain rounded-2xl border border-white/15 bg-slate-950/80 lg:bg-slate-950/65 p-3.5 pb-5 shadow-2xl backdrop-blur-xl">
+    <aside className="pointer-events-auto panel-scroll flex max-h-[56dvh] lg:max-h-[calc(100vh-140px)] w-full lg:w-76 flex-col gap-3 overflow-y-auto overscroll-contain rounded-2xl border border-white/15 bg-slate-950/85 lg:bg-slate-950/65 p-3.5 pb-5 shadow-2xl backdrop-blur-xl">
       {/* 1-CLICK VIBES & SURPRISE ME */}
       <div>
         <div className="mb-1.5 flex items-center justify-between">
@@ -135,6 +141,48 @@ export const LeftPanel: React.FC<LeftPanelProps> = ({
 
       <div className="h-px bg-white/10" />
 
+      {/* RENDER LAYERS (DECONSTRUCT) */}
+      <div>
+        <div className="mb-1.5 flex items-center justify-between">
+          <h2 className="font-mono-tech text-[10px] font-bold tracking-wider text-emerald-300 uppercase">
+            Render Layers (Deconstruct)
+          </h2>
+          <Layers className="h-3.5 w-3.5 text-emerald-300" />
+        </div>
+        <div className="flex flex-col gap-1">
+          {RENDER_LAYER_DEFS.map((layer) => {
+            const active = config.layers[layer.key];
+            return (
+              <button
+                key={layer.key}
+                onClick={() => toggleLayer(layer.key)}
+                className={`flex items-start gap-2 rounded-lg border px-2 py-1.5 text-left transition ${
+                  active
+                    ? 'border-emerald-400/35 bg-emerald-500/12 text-slate-100'
+                    : 'border-transparent bg-white/[0.02] text-slate-400 hover:bg-white/5'
+                }`}
+              >
+                <span
+                  className={`mt-0.5 flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded border text-[9px] ${
+                    active
+                      ? 'border-emerald-400 bg-emerald-400 text-slate-950 font-bold'
+                      : 'border-slate-600 bg-slate-900/60'
+                  }`}
+                >
+                  {active ? '✓' : ''}
+                </span>
+                <div className="flex flex-col leading-tight">
+                  <span className="text-[11px] font-semibold">{layer.label}</span>
+                  <span className="text-[9.5px] text-slate-400">{layer.desc}</span>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className="h-px bg-white/10" />
+
       {/* BIOMES & TERRAIN */}
       <div>
         <div className="mb-1.5 flex items-center justify-between">
@@ -145,13 +193,18 @@ export const LeftPanel: React.FC<LeftPanelProps> = ({
             onClick={() =>
               onChange((prev) => ({ ...prev, autoTransition: !prev.autoTransition }))
             }
-            className={`rounded px-1.5 py-0.5 text-[9px] font-semibold transition ${
+            className={`flex items-center gap-1 rounded px-1.5 py-0.5 text-[9px] font-semibold transition ${
               config.autoTransition
                 ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-400/40'
                 : 'bg-white/5 text-slate-400 border border-white/10'
             }`}
           >
-            Auto-Transition 8s
+            {config.autoTransition ? (
+              <Pause className="h-2.5 w-2.5" />
+            ) : (
+              <Play className="h-2.5 w-2.5" />
+            )}
+            <span>Auto-Transition 8s</span>
           </button>
         </div>
         <div className="flex flex-col gap-1">

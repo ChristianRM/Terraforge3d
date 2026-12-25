@@ -35,7 +35,7 @@ export const RightPanel: React.FC<RightPanelProps> = ({ config, onChange }) => {
     }));
 
   return (
-    <aside className="pointer-events-auto panel-scroll flex max-h-full lg:max-h-[calc(100vh-140px)] w-full lg:w-68 flex-col gap-3 overflow-y-auto overscroll-contain rounded-2xl border border-white/15 bg-slate-950/80 lg:bg-slate-950/65 p-3.5 pb-5 shadow-2xl backdrop-blur-xl">
+    <aside className="pointer-events-auto panel-scroll flex max-h-[56dvh] lg:max-h-[calc(100vh-140px)] w-full lg:w-68 flex-col gap-3 overflow-y-auto overscroll-contain rounded-2xl border border-white/15 bg-slate-950/85 lg:bg-slate-950/65 p-3.5 pb-5 shadow-2xl backdrop-blur-xl">
       {/* CAMERA MODE */}
       <div>
         <div className="mb-2 flex items-center justify-between">

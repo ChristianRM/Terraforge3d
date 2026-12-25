@@ -2,6 +2,7 @@ import {
   BiomeType,
   CameraMode,
   PostFilter,
+  RenderLayersConfig,
   RenderStyle,
   SandboxConfig,
   VehicleType,
@@ -13,6 +14,92 @@ export interface StarterPreset {
   emoji: string;
   config: Partial<SandboxConfig>;
 }
+
+export const RENDER_LAYER_DEFS: {
+  key: keyof RenderLayersConfig;
+  label: string;
+  desc: string;
+  glossaryEs: string;
+  glossaryEn: string;
+}[] = [
+  {
+    key: 'proceduralNoise',
+    label: 'Procedural Noise',
+    desc: 'Breaks up flat solid colors',
+    glossaryEs: 'Procedural Noise (variación orgánica de color)',
+    glossaryEn: 'Procedural Noise (organic color variation)',
+  },
+  {
+    key: 'normalMapping',
+    label: 'Normal Mapping',
+    desc: 'Adds surface cracks & bumps',
+    glossaryEs: 'Normal Mapping (relieve y grietas sin más polígonos)',
+    glossaryEn: 'Normal Mapping (surface bumps without extra polys)',
+  },
+  {
+    key: 'roughnessMap',
+    label: 'Roughness Map',
+    desc: 'Splits shiny chrome from matte',
+    glossaryEs: 'Roughness Map (contraste entre brillo metálico y mate)',
+    glossaryEn: 'Roughness Map (shiny vs matte surface separation)',
+  },
+  {
+    key: 'ambientOcclusion',
+    label: 'Ambient Occlusion',
+    desc: 'Darkens every gap & crease',
+    glossaryEs: 'Ambient Occlusion (sombras suaves en pliegues y huecos)',
+    glossaryEn: 'Ambient Occlusion (contact darkening in crevices)',
+  },
+  {
+    key: 'softShadows',
+    label: 'Soft Directional Shadows',
+    desc: 'Grounds the car to terrain',
+    glossaryEs: 'Soft Shadows (sombras proyectadas que anclan el vehículo)',
+    glossaryEn: 'Soft Shadows (grounded directional shadows)',
+  },
+  {
+    key: 'fresnelRim',
+    label: 'Fresnel Rim Light',
+    desc: 'Traces edges with soft glow',
+    glossaryEs: 'Fresnel Rim Light (contorno luminoso en bordes)',
+    glossaryEn: 'Fresnel Rim Light (grazing-angle edge glow)',
+  },
+  {
+    key: 'planarReflection',
+    label: 'Planar Reflection',
+    desc: 'Real mirror reflection on water',
+    glossaryEs: 'Planar Reflection (reflejo tipo espejo en agua y charcos)',
+    glossaryEn: 'Planar Reflection (mirror reflection on water/puddles)',
+  },
+  {
+    key: 'waterCaustics',
+    label: 'Water Caustics',
+    desc: 'Animated light ripples underwater',
+    glossaryEs: 'Water Caustics (patrones de luz animados bajo el agua)',
+    glossaryEn: 'Water Caustics (animated underwater light ripples)',
+  },
+  {
+    key: 'volumetricFog',
+    label: 'Volumetric Fog',
+    desc: 'Adds dust & distance depth',
+    glossaryEs: 'Volumetric Fog (niebla y profundidad atmosférica)',
+    glossaryEn: 'Volumetric Fog (atmospheric dust & depth)',
+  },
+  {
+    key: 'emissiveBloom',
+    label: 'Emissive Bloom',
+    desc: 'Makes lights & exhaust glow',
+    glossaryEs: 'Emissive Bloom (halo luminoso en LEDs y reflejos)',
+    glossaryEn: 'Emissive Bloom (glowing halo on emissive lights)',
+  },
+  {
+    key: 'acesToneMapping',
+    label: 'ACES Tone Mapping',
+    desc: 'Prevents blown-out bright sky',
+    glossaryEs: 'ACES Tone Mapping (balance cinematográfico de altas luces)',
+    glossaryEn: 'ACES Tone Mapping (filmic highlight roll-off)',
+  },
+];
 
 export const STARTER_PRESETS: StarterPreset[] = [
   {
@@ -124,7 +211,7 @@ export function createRandomConfig(current: SandboxConfig): SandboxConfig {
 
 export function buildAiPrompt(config: SandboxConfig, lang: 'es' | 'en'): string {
   const styleNames: Record<RenderStyle, [string, string]> = {
-    pbr: ['fotorrealista PBR con reflejos HDRI', 'photorealistic PBR with HDRI reflections'],
+    pbr: ['fotorrealista PBR', 'photorealistic PBR'],
     toon: ['Toon / Cel-Shaded estilo anime', 'Toon / Cel-Shaded anime style'],
     lowpoly: ['Low-Poly estilizado con sombreado plano', 'stylized Low-Poly with flat shading'],
     psx: ['retro PSX / 32-bit pixelado', 'retro PSX / 32-bit pixelated'],
@@ -153,6 +240,12 @@ export function buildAiPrompt(config: SandboxConfig, lang: 'es' | 'en'): string 
     cockpit: ['vista en primera persona (cockpit)', 'first-person cockpit camera'],
   };
 
+  const activeLayers = RENDER_LAYER_DEFS.filter((d) => config.layers[d.key]);
+  const layerLabels = activeLayers.map((d) => d.label);
+  const glossary = activeLayers
+    .map((d) => (lang === 'es' ? d.glossaryEs : d.glossaryEn))
+    .join(' · ');
+
   const timeDesc =
     config.weather.timeOfDay < 20 || config.weather.timeOfDay > 90
       ? lang === 'es'
@@ -167,30 +260,33 @@ export function buildAiPrompt(config: SandboxConfig, lang: 'es' | 'en'): string 
       : 'bright midday lighting';
 
   const fxList: string[] = [];
-  if (config.effects.bloom) fxList.push('Bloom HDR');
   if (config.effects.godRays) fxList.push('God Rays');
   if (config.effects.waterPhysics) fxList.push(lang === 'es' ? 'salpicaduras de agua' : 'water splash physics');
   if (config.effects.mudSplatter) fxList.push(lang === 'es' ? 'partículas de lodo' : 'mud splatter particles');
   if (config.effects.tireDeformation) fxList.push(lang === 'es' ? 'deformación de llantas' : 'tire deformation');
-  if (config.postFilter !== 'none') fxList.push(lang === 'es' ? `filtro ${config.postFilter}` : `${config.postFilter} post-filter`);
+  if (config.postFilter !== 'none') fxList.push(lang === 'es' ? `filtro ${config.postFilter}` : `${config.postFilter} lens filter`);
 
   const idx = lang === 'es' ? 0 : 1;
 
   if (lang === 'es') {
     return `Quiero crear un juego 3D en WebGL (Three.js + React + TypeScript) con esta dirección visual exacta:
-- Estilo gráfico: ${styleNames[config.renderStyle][idx]}.
-- Escenario / Bioma principal: ${biomeNames[config.biome][idx]}.
-- Vehículo y Cámara: ${vehicleNames[config.vehicle][idx]} manejado con WASD/flechas y ${camNames[config.cameraMode][idx]}.
-- Atmósfera y Clima: ${timeDesc}, intensidad de lluvia ${config.weather.rainIntensity}%, niebla ${config.weather.fogDensity}% y viento ${config.weather.windSpeed}%.
-- Efectos y Post-procesado: ${fxList.length ? fxList.join(', ') : 'iluminación estándar'}.
-- Interfaz (HUD): HUD minimalista glassmorphic con velocímetro digital y controles adaptados a desktop y móvil.`;
+- Estilo base: ${styleNames[config.renderStyle][idx]}.
+- Capas de Render activas (${layerLabels.length}): ${layerLabels.length ? layerLabels.join(', ') : 'ninguna (flat básico)'}.
+- Escenario / Bioma: ${biomeNames[config.biome][idx]}.
+- Vehículo y Cámara: ${vehicleNames[config.vehicle][idx]} con WASD/flechas y ${camNames[config.cameraMode][idx]}.
+- Atmósfera: ${timeDesc}, lluvia ${config.weather.rainIntensity}%, niebla ${config.weather.fogDensity}%, viento ${config.weather.windSpeed}%.
+- Partículas y Filtros: ${fxList.length ? fxList.join(', ') : 'estándar'}.
+
+Glosario de términos activos: ${glossary || 'Render plano sin capas extra.'}`;
   }
 
-  return `Build a 3D WebGL game (Three.js + React + TypeScript) matching this exact visual direction:
-- Art Style: ${styleNames[config.renderStyle][idx]}.
+  return `Build a 3D WebGL game (Three.js + React + TypeScript) matching this exact visual stack:
+- Base Style: ${styleNames[config.renderStyle][idx]}.
+- Active Render Layers (${layerLabels.length}): ${layerLabels.length ? layerLabels.join(', ') : 'none (raw flat)'}.
 - Environment / Biome: ${biomeNames[config.biome][idx]}.
-- Vehicle & Camera: ${vehicleNames[config.vehicle][idx]} with WASD/arrow controls and a ${camNames[config.cameraMode][idx]}.
-- Atmosphere & Weather: ${timeDesc}, ${config.weather.rainIntensity}% rain intensity, ${config.weather.fogDensity}% fog density, and ${config.weather.windSpeed}% wind speed.
-- Effects & Post-Processing: ${fxList.length ? fxList.join(', ') : 'standard shading'}.
-- UI / HUD: Sleek glassmorphic HUD with digital speedometer and responsive desktop/mobile layout.`;
+- Vehicle & Camera: ${vehicleNames[config.vehicle][idx]} with WASD/arrows and ${camNames[config.cameraMode][idx]}.
+- Atmosphere: ${timeDesc}, ${config.weather.rainIntensity}% rain, ${config.weather.fogDensity}% fog, ${config.weather.windSpeed}% wind.
+- Particles & Filters: ${fxList.length ? fxList.join(', ') : 'standard'}.
+
+Glossary of active terms: ${glossary || 'Raw flat baseline with no extra layers.'}`;
 }

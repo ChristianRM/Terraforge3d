@@ -535,13 +535,13 @@ export class TerrainSandboxEngine {
       const nextSegA = ((i + 1) / segCount) * Math.PI * 2;
       const nextA = ((i + 0.55) / segCount) * Math.PI * 2;
 
-      // Crisp dark tarmac surface slab
+      // Crisp dark tarmac surface slab (elevated +0.10 so terrain triangles never bury it)
       const r1 = this.getTrackPoint(a, 0);
       const r2 = this.getTrackPoint(nextSegA, 0);
-      const rLen = r1.distanceTo(r2) + 0.35;
+      const rLen = r1.distanceTo(r2) + 0.45;
       const tarmac = new THREE.Mesh(new THREE.PlaneGeometry(11.6, rLen), tarmacMat);
-      tarmac.position.set((r1.x + r2.x) * 0.5, (r1.y + r2.y) * 0.5 + 0.04, (r1.z + r2.z) * 0.5);
-      tarmac.lookAt(r2.x, r2.y + 0.04, r2.z);
+      tarmac.position.set((r1.x + r2.x) * 0.5, (r1.y + r2.y) * 0.5 + 0.1, (r1.z + r2.z) * 0.5);
+      tarmac.lookAt(r2.x, r2.y + 0.1, r2.z);
       tarmac.rotateX(-Math.PI / 2);
       tarmac.receiveShadow = true;
       this.asphaltMarkingsGroup.add(tarmac);
@@ -553,8 +553,8 @@ export class TerrainSandboxEngine {
       // Dashed weathered yellow center line
       if (i % 2 === 0) {
         const dash = new THREE.Mesh(new THREE.PlaneGeometry(0.22, len), centerLineMat);
-        dash.position.set((p1.x + p2.x) * 0.5, (p1.y + p2.y) * 0.5 + 0.06, (p1.z + p2.z) * 0.5);
-        dash.lookAt(p2.x, p2.y + 0.06, p2.z);
+        dash.position.set((p1.x + p2.x) * 0.5, (p1.y + p2.y) * 0.5 + 0.12, (p1.z + p2.z) * 0.5);
+        dash.lookAt(p2.x, p2.y + 0.12, p2.z);
         dash.rotateX(-Math.PI / 2);
         dash.receiveShadow = true;
         this.asphaltMarkingsGroup.add(dash);
@@ -564,10 +564,10 @@ export class TerrainSandboxEngine {
       for (const side of [-5.2, 5.2]) {
         const e1 = this.getTrackPoint(a, side);
         const e2 = this.getTrackPoint(nextSegA, side);
-        const eLen = e1.distanceTo(e2) + 0.2;
+        const eLen = e1.distanceTo(e2) + 0.25;
         const edge = new THREE.Mesh(new THREE.PlaneGeometry(0.16, eLen), edgeLineMat);
-        edge.position.set((e1.x + e2.x) * 0.5, (e1.y + e2.y) * 0.5 + 0.06, (e1.z + e2.z) * 0.5);
-        edge.lookAt(e2.x, e2.y + 0.06, e2.z);
+        edge.position.set((e1.x + e2.x) * 0.5, (e1.y + e2.y) * 0.5 + 0.12, (e1.z + e2.z) * 0.5);
+        edge.lookAt(e2.x, e2.y + 0.12, e2.z);
         edge.rotateX(-Math.PI / 2);
         edge.receiveShadow = true;
         this.asphaltMarkingsGroup.add(edge);

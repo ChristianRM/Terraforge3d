@@ -60,6 +60,11 @@ export class TerrainSandboxEngine {
   private puddleGroup = new THREE.Group();
   private godRayGroup = new THREE.Group();
   private propsGroup = new THREE.Group();
+  private asphaltRibbonGroup = new THREE.Group();
+  private tarmacMat!: THREE.MeshStandardMaterial;
+  private centerLineMat!: THREE.MeshStandardMaterial;
+  private edgeLineMat!: THREE.MeshStandardMaterial;
+  private tempAsphaltMaterials: THREE.Material[] = [];
   private treesGroup = new THREE.Group();
   private pbrTreesGroup = new THREE.Group();
   private pbrTreesLoaded = false;
@@ -503,6 +508,107 @@ export class TerrainSandboxEngine {
       this.puddleGroup.add(puddle);
     }
     this.scene.add(this.puddleGroup);
+
+    // Subtle terrain-hugging asphalt ribbon (low opacity so it blends into irregular terrain) + lines strictly on top
+    this.tarmacMat = new THREE.MeshStandardMaterial({
+      color: 0x0e1116,
+      map: this.terrainAlbedoTex,
+      normalMap: this.terrainNormalTex,
+      normalScale: new THREE.Vector2(0.35, 0.35),
+      roughness: 0.52,
+      metalness: 0.12,
+      transparent: true,
+      opacity: 0.42,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+    });
+    this.centerLineMat = new THREE.MeshStandardMaterial({
+      color: 0xd4a72c,
+      roughness: 0.65,
+      transparent: true,
+      opacity: 0.52,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+    });
+    this.edgeLineMat = new THREE.MeshStandardMaterial({
+      color: 0xe2e8f0,
+      roughness: 0.65,
+      transparent: true,
+      opacity: 0.42,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+    });
+
+    const ribbonSegs = 160;
+    for (let i = 0; i < ribbonSegs; i++) {
+      const a0 = (i / ribbonSegs) * Math.PI * 2;
+      const a1 = ((i + 1) / ribbonSegs) * Math.PI * 2;
+
+      // Build terrain-hugging quad strip across 5 lateral samples so it conforms to irregular terrain
+      const lats = [-5.2, -2.6, 0, 2.6, 5.2];
+      const verts: number[] = [];
+      const uvs: number[] = [];
+      const indices: number[] = [];
+
+      for (let r = 0; r < 2; r++) {
+        const ang = r === 0 ? a0 : a1;
+        for (let c = 0; c < lats.length; c++) {
+          const pt = this.getTrackPoint(ang, lats[c]);
+          verts.push(pt.x, pt.y + 0.03, pt.z);
+          uvs.push(c / (lats.length - 1), (i + r) * 0.25);
+        }
+      }
+      for (let c = 0; c < lats.length - 1; c++) {
+        const i0 = c;
+        const i1 = c + 1;
+        const i2 = lats.length + c;
+        const i3 = lats.length + c + 1;
+        indices.push(i0, i2, i1, i1, i2, i3);
+      }
+      const stripGeo = new THREE.BufferGeometry();
+      stripGeo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+      stripGeo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+      stripGeo.setIndex(indices);
+      stripGeo.computeVertexNormals();
+
+      const stripMesh = new THREE.Mesh(stripGeo, this.tarmacMat);
+      stripMesh.receiveShadow = true;
+      stripMesh.userData.theta = a0;
+      stripMesh.userData.asphaltRole = 'tarmac';
+      this.asphaltRibbonGroup.add(stripMesh);
+
+      // Center dashed line & inner edge lines strictly on top of the ribbon (+0.05)
+      const p0 = this.getTrackPoint(a0, 0);
+      const p1 = this.getTrackPoint(a1, 0);
+      const segLen = p0.distanceTo(p1);
+      if (i % 2 === 0) {
+        const dash = new THREE.Mesh(new THREE.PlaneGeometry(0.2, segLen * 0.85), this.centerLineMat);
+        dash.position.set((p0.x + p1.x) * 0.5, (p0.y + p1.y) * 0.5 + 0.05, (p0.z + p1.z) * 0.5);
+        dash.lookAt(p1.x, p1.y + 0.05, p1.z);
+        dash.rotateX(-Math.PI / 2);
+        dash.userData.theta = a0;
+        dash.userData.asphaltRole = 'center';
+        this.asphaltRibbonGroup.add(dash);
+      }
+
+      for (const side of [-4.1, 4.1]) {
+        const e0 = this.getTrackPoint(a0, side);
+        const e1 = this.getTrackPoint(a1, side);
+        const eLen = e0.distanceTo(e1) + 0.1;
+        const edge = new THREE.Mesh(new THREE.PlaneGeometry(0.14, eLen), this.edgeLineMat);
+        edge.position.set((e0.x + e1.x) * 0.5, (e0.y + e1.y) * 0.5 + 0.05, (e0.z + e1.z) * 0.5);
+        edge.lookAt(e1.x, e1.y + 0.05, e1.z);
+        edge.rotateX(-Math.PI / 2);
+        edge.userData.theta = a0;
+        edge.userData.asphaltRole = 'edge';
+        this.asphaltRibbonGroup.add(edge);
+      }
+    }
+    this.asphaltRibbonGroup.visible = false;
+    this.scene.add(this.asphaltRibbonGroup);
   }
 
   private createCraggyRockGeometry(radius: number, seed: number, isDesert: boolean): THREE.BufferGeometry {
@@ -1048,6 +1154,68 @@ export class TerrainSandboxEngine {
     this.tempPropMaterials = [];
   }
 
+  private applyAsphaltStyle(style: RenderStyle) {
+    for (const m of this.tempAsphaltMaterials) m.dispose();
+    this.tempAsphaltMaterials = [];
+
+    let tMat: THREE.Material = this.tarmacMat;
+    let cMat: THREE.Material = this.centerLineMat;
+    let eMat: THREE.Material = this.edgeLineMat;
+
+    if (style === 'lowpoly') {
+      tMat = new THREE.MeshStandardMaterial({
+        color: 0x161920,
+        flatShading: true,
+        roughness: 0.9,
+        transparent: true,
+        opacity: 0.42,
+        depthWrite: false,
+      });
+      this.tempAsphaltMaterials.push(tMat);
+    } else if (style === 'toon') {
+      tMat = new THREE.MeshToonMaterial({ color: 0x161920, transparent: true, opacity: 0.45, depthWrite: false });
+      cMat = new THREE.MeshToonMaterial({ color: 0xfacc15, transparent: true, opacity: 0.65, depthWrite: false });
+      eMat = new THREE.MeshToonMaterial({ color: 0xf8fafc, transparent: true, opacity: 0.55, depthWrite: false });
+      this.tempAsphaltMaterials.push(tMat, cMat, eMat);
+    } else if (style === 'psx') {
+      const pt = new THREE.MeshStandardMaterial({
+        color: 0x161a22,
+        flatShading: true,
+        roughness: 0.88,
+        transparent: true,
+        opacity: 0.48,
+        depthWrite: false,
+      });
+      this.applyPsxShader(pt, true);
+      tMat = pt;
+      this.tempAsphaltMaterials.push(pt);
+    } else if (style === 'synthwave') {
+      tMat = new THREE.MeshStandardMaterial({
+        color: 0x0c0618,
+        roughness: 0.85,
+        transparent: true,
+        opacity: 0.55,
+        depthWrite: false,
+      });
+      cMat = new THREE.MeshBasicMaterial({ color: 0xf43f5e, transparent: true, opacity: 0.8 });
+      eMat = new THREE.MeshBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.8 });
+      this.tempAsphaltMaterials.push(tMat, cMat, eMat);
+    } else if (style === 'wireframe') {
+      tMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, wireframe: true });
+      cMat = new THREE.MeshBasicMaterial({ color: 0x7dd3fc, wireframe: true });
+      eMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, wireframe: true });
+      this.tempAsphaltMaterials.push(tMat, cMat, eMat);
+    }
+
+    for (const child of this.asphaltRibbonGroup.children) {
+      const mesh = child as THREE.Mesh;
+      const role = mesh.userData.asphaltRole;
+      if (role === 'tarmac') mesh.material = tMat;
+      else if (role === 'center') mesh.material = cMat;
+      else if (role === 'edge') mesh.material = eMat;
+    }
+  }
+
   private applyPropsStyle(style: RenderStyle) {
     this.cleanupPropTempResources();
 
@@ -1391,6 +1559,19 @@ export class TerrainSandboxEngine {
     // 2b. Apply 11 Deconstruct Render Layers
     const L = cfg.layers;
 
+    // Show subtle asphalt ribbon + lane lines ONLY in Asphalt Highway (or [0.54π, 0.96π] during Auto-Transition)
+    this.asphaltRibbonGroup.visible = cfg.biome === 'asphalt' || cfg.autoTransition;
+    if (this.asphaltRibbonGroup.visible) {
+      for (const child of this.asphaltRibbonGroup.children) {
+        if (cfg.autoTransition) {
+          const theta = child.userData.theta as number;
+          child.visible = theta >= Math.PI * 0.54 && theta <= Math.PI * 0.96;
+        } else {
+          child.visible = true;
+        }
+      }
+    }
+
     // 1. Procedural Noise & In-Place Biome Terrain Painting (never teleports the car)
     this.paintTerrainColors(cfg);
 
@@ -1563,6 +1744,7 @@ export class TerrainSandboxEngine {
     this.terrainMat.needsUpdate = true;
     this.applyVehicleStyle(style);
     this.applyPropsStyle(style);
+    this.applyAsphaltStyle(style);
     if (this.pbrTreesLoaded) {
       const showPbr = style === 'pbr';
       this.pbrTreesGroup.visible = showPbr;
@@ -2109,6 +2291,7 @@ export class TerrainSandboxEngine {
     cancelAnimationFrame(this.animId);
     this.cleanupVehicleTempResources();
     this.cleanupPropTempResources();
+    for (const m of this.tempAsphaltMaterials) m.dispose();
     window.removeEventListener('resize', this.handleResize);
     window.removeEventListener('keydown', this.handleKeyDown);
     window.removeEventListener('keyup', this.handleKeyUp);

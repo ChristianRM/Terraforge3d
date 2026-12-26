@@ -279,13 +279,18 @@ export class TerrainSandboxEngine {
       baseH -= dip * 1.35;
     }
 
-    // Outside the track, raise mountains / dunes
-    const mountainFactor = Math.max(0, roadDist - 0.14) * 16.0;
+    // Smoothly flatten roadbed inside road half-width (roadDist <= 0.08) while keeping raised snowbanks/hills outside
+    const roadBlend = THREE.MathUtils.smoothstep(roadDist, 0.08, 0.18);
+    const mountainFactor = Math.max(0, roadDist - 0.13) * 16.0;
     const noise =
       Math.sin(x * 0.08) * Math.cos(z * 0.08) * 3.5 +
       Math.sin(x * 0.21 + z * 0.15) * 1.2;
 
-    return baseH + mountainFactor * (0.6 + 0.4 * Math.sin(x * 0.05)) + noise * Math.min(1, roadDist * 3.5);
+    return (
+      baseH +
+      roadBlend *
+        (mountainFactor * (0.6 + 0.4 * Math.sin(x * 0.05)) + noise)
+    );
   }
 
   private buildTerrain() {
@@ -535,13 +540,13 @@ export class TerrainSandboxEngine {
       const nextSegA = ((i + 1) / segCount) * Math.PI * 2;
       const nextA = ((i + 0.55) / segCount) * Math.PI * 2;
 
-      // Crisp dark tarmac surface slab (elevated +0.10 so terrain triangles never bury it)
+      // Crisp dark tarmac surface slab on flattened roadbed (+0.05 above terrain)
       const r1 = this.getTrackPoint(a, 0);
       const r2 = this.getTrackPoint(nextSegA, 0);
       const rLen = r1.distanceTo(r2) + 0.45;
       const tarmac = new THREE.Mesh(new THREE.PlaneGeometry(11.6, rLen), tarmacMat);
-      tarmac.position.set((r1.x + r2.x) * 0.5, (r1.y + r2.y) * 0.5 + 0.1, (r1.z + r2.z) * 0.5);
-      tarmac.lookAt(r2.x, r2.y + 0.1, r2.z);
+      tarmac.position.set((r1.x + r2.x) * 0.5, (r1.y + r2.y) * 0.5 + 0.05, (r1.z + r2.z) * 0.5);
+      tarmac.lookAt(r2.x, r2.y + 0.05, r2.z);
       tarmac.rotateX(-Math.PI / 2);
       tarmac.receiveShadow = true;
       tarmac.userData.theta = a;
@@ -551,25 +556,25 @@ export class TerrainSandboxEngine {
       const p2 = this.getTrackPoint(nextA, 0);
       const len = p1.distanceTo(p2);
 
-      // Dashed weathered yellow center line (y + 0.03 above tarmac)
+      // Dashed weathered yellow center line (+0.08 above terrain)
       if (i % 2 === 0) {
         const dash = new THREE.Mesh(new THREE.PlaneGeometry(0.22, len), centerLineMat);
-        dash.position.set((p1.x + p2.x) * 0.5, (p1.y + p2.y) * 0.5 + 0.13, (p1.z + p2.z) * 0.5);
-        dash.lookAt(p2.x, p2.y + 0.13, p2.z);
+        dash.position.set((p1.x + p2.x) * 0.5, (p1.y + p2.y) * 0.5 + 0.08, (p1.z + p2.z) * 0.5);
+        dash.lookAt(p2.x, p2.y + 0.08, p2.z);
         dash.rotateX(-Math.PI / 2);
         dash.receiveShadow = true;
         dash.userData.theta = a;
         this.asphaltMarkingsGroup.add(dash);
       }
 
-      // Weathered white edge lines on both sides of the asphalt ribbon (y + 0.03 above tarmac)
-      for (const side of [-5.2, 5.2]) {
+      // Weathered white edge lines narrowed inward (75% of asphalt half-width) so they never touch snowbanks
+      for (const side of [-4.3, 4.3]) {
         const e1 = this.getTrackPoint(a, side);
         const e2 = this.getTrackPoint(nextSegA, side);
         const eLen = e1.distanceTo(e2) + 0.25;
         const edge = new THREE.Mesh(new THREE.PlaneGeometry(0.16, eLen), edgeLineMat);
-        edge.position.set((e1.x + e2.x) * 0.5, (e1.y + e2.y) * 0.5 + 0.13, (e1.z + e2.z) * 0.5);
-        edge.lookAt(e2.x, e2.y + 0.13, e2.z);
+        edge.position.set((e1.x + e2.x) * 0.5, (e1.y + e2.y) * 0.5 + 0.08, (e1.z + e2.z) * 0.5);
+        edge.lookAt(e2.x, e2.y + 0.08, e2.z);
         edge.rotateX(-Math.PI / 2);
         edge.receiveShadow = true;
         edge.userData.theta = a;
@@ -1960,6 +1965,16 @@ export class TerrainSandboxEngine {
     const pos = this.getTrackPoint(this.trackAngle, this.laneOffset);
     const ahead = this.getTrackPoint(this.trackAngle + 0.03, this.laneOffset);
     const forward = new THREE.Vector3().subVectors(ahead, pos).normalize();
+    const rightVec = new THREE.Vector3(-forward.z, 0, forward.x).normalize();
+
+    // Sample 4 wheel ground points so the car never clips under hills or tarmac
+    const flY = this.getHeightAt(pos.x + forward.x * 1.3 - rightVec.x * 0.85, pos.z + forward.z * 1.3 - rightVec.z * 0.85);
+    const frY = this.getHeightAt(pos.x + forward.x * 1.3 + rightVec.x * 0.85, pos.z + forward.z * 1.3 + rightVec.z * 0.85);
+    const rlY = this.getHeightAt(pos.x - forward.x * 1.3 - rightVec.x * 0.85, pos.z - forward.z * 1.3 - rightVec.z * 0.85);
+    const rrY = this.getHeightAt(pos.x - forward.x * 1.3 + rightVec.x * 0.85, pos.z - forward.z * 1.3 + rightVec.z * 0.85);
+    const wheelMaxY = Math.max(pos.y, flY, frY, rlY, rrY);
+    const tarmacOffset = this.asphaltMarkingsGroup.visible ? 0.06 : 0.02;
+    pos.y = wheelMaxY + tarmacOffset;
 
     this.vehicle.group.position.copy(pos);
     const targetLook = pos.clone().add(forward);

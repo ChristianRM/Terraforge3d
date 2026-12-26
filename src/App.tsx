@@ -117,7 +117,7 @@ export function App() {
   const [toast, setToast] = useState<string | null>(null);
   const [exportModal, setExportModal] = useState<string | null>(null);
   const [promptOpen, setPromptOpen] = useState(false);
-  const [promptLang, setPromptLang] = useState<'es' | 'en'>('es');
+  const [promptLang, setPromptLang] = useState<'es' | 'en'>('en');
   const [promptMode, setPromptMode] = useState<'style' | 'scratch'>('style');
   const [mobileTab, setMobileTab] = useState<MobileTab>('vibes');
   const [draggingWipe, setDraggingWipe] = useState(false);
@@ -347,7 +347,11 @@ export function App() {
               </div>
             </div>
             <p className="mb-2 text-[11px] text-slate-400">
-              {promptMode === 'style'
+              {promptLang === 'en'
+                ? promptMode === 'style'
+                  ? 'Copy these visual specs to apply this exact look to your current scene:'
+                  : 'Copy this full prompt to build the game from scratch:'
+                : promptMode === 'style'
                 ? 'Copia estas características visuales para aplicarlas a tu escena actual:'
                 : 'Copia este prompt completo para crear el juego desde cero:'}
             </p>

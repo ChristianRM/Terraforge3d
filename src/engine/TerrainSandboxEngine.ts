@@ -103,6 +103,9 @@ export class TerrainSandboxEngine {
   private skidMeshes: THREE.Mesh[] = [];
   private skidIndex = 0;
   private skidTimer = 0;
+  private groundRaycaster = new THREE.Raycaster();
+  private downVec = new THREE.Vector3(0, -1, 0);
+  private rayOrigin = new THREE.Vector3();
 
   // Camera smoothing
   private camPos = new THREE.Vector3();
@@ -534,19 +537,19 @@ export class TerrainSandboxEngine {
       polygonOffset: true,
       polygonOffsetFactor: -2,
     });
-    const segCount = 96;
+    const segCount = 128;
     for (let i = 0; i < segCount; i++) {
       const a = (i / segCount) * Math.PI * 2;
       const nextSegA = ((i + 1) / segCount) * Math.PI * 2;
       const nextA = ((i + 0.55) / segCount) * Math.PI * 2;
 
-      // Crisp dark tarmac surface slab on flattened roadbed (+0.05 above terrain)
+      // Crisp dark tarmac surface slab on flattened roadbed (+0.08 above terrain)
       const r1 = this.getTrackPoint(a, 0);
       const r2 = this.getTrackPoint(nextSegA, 0);
       const rLen = r1.distanceTo(r2) + 0.45;
       const tarmac = new THREE.Mesh(new THREE.PlaneGeometry(11.6, rLen), tarmacMat);
-      tarmac.position.set((r1.x + r2.x) * 0.5, (r1.y + r2.y) * 0.5 + 0.05, (r1.z + r2.z) * 0.5);
-      tarmac.lookAt(r2.x, r2.y + 0.05, r2.z);
+      tarmac.position.set((r1.x + r2.x) * 0.5, (r1.y + r2.y) * 0.5 + 0.08, (r1.z + r2.z) * 0.5);
+      tarmac.lookAt(r2.x, r2.y + 0.08, r2.z);
       tarmac.rotateX(-Math.PI / 2);
       tarmac.receiveShadow = true;
       tarmac.userData.theta = a;
@@ -556,25 +559,25 @@ export class TerrainSandboxEngine {
       const p2 = this.getTrackPoint(nextA, 0);
       const len = p1.distanceTo(p2);
 
-      // Dashed weathered yellow center line (+0.08 above terrain)
+      // Dashed weathered yellow center line (+0.11 above terrain)
       if (i % 2 === 0) {
         const dash = new THREE.Mesh(new THREE.PlaneGeometry(0.22, len), centerLineMat);
-        dash.position.set((p1.x + p2.x) * 0.5, (p1.y + p2.y) * 0.5 + 0.08, (p1.z + p2.z) * 0.5);
-        dash.lookAt(p2.x, p2.y + 0.08, p2.z);
+        dash.position.set((p1.x + p2.x) * 0.5, (p1.y + p2.y) * 0.5 + 0.11, (p1.z + p2.z) * 0.5);
+        dash.lookAt(p2.x, p2.y + 0.11, p2.z);
         dash.rotateX(-Math.PI / 2);
         dash.receiveShadow = true;
         dash.userData.theta = a;
         this.asphaltMarkingsGroup.add(dash);
       }
 
-      // Weathered white edge lines narrowed inward (75% of asphalt half-width) so they never touch snowbanks
+      // Weathered white edge lines narrowed inward (75% of asphalt half-width)
       for (const side of [-4.3, 4.3]) {
         const e1 = this.getTrackPoint(a, side);
         const e2 = this.getTrackPoint(nextSegA, side);
         const eLen = e1.distanceTo(e2) + 0.25;
         const edge = new THREE.Mesh(new THREE.PlaneGeometry(0.16, eLen), edgeLineMat);
-        edge.position.set((e1.x + e2.x) * 0.5, (e1.y + e2.y) * 0.5 + 0.08, (e1.z + e2.z) * 0.5);
-        edge.lookAt(e2.x, e2.y + 0.08, e2.z);
+        edge.position.set((e1.x + e2.x) * 0.5, (e1.y + e2.y) * 0.5 + 0.11, (e1.z + e2.z) * 0.5);
+        edge.lookAt(e2.x, e2.y + 0.11, e2.z);
         edge.rotateX(-Math.PI / 2);
         edge.receiveShadow = true;
         edge.userData.theta = a;
@@ -1095,7 +1098,7 @@ export class TerrainSandboxEngine {
     );
     this.contactShadowMesh.userData.isHelper = true;
     this.contactShadowMesh.rotation.x = -Math.PI / 2;
-    this.contactShadowMesh.position.y = 0.06;
+    this.contactShadowMesh.position.y = 0.01;
     this.vehicle.group.add(this.contactShadowMesh);
 
     this.attachVehicleLightsAndFlames();
@@ -1967,14 +1970,24 @@ export class TerrainSandboxEngine {
     const forward = new THREE.Vector3().subVectors(ahead, pos).normalize();
     const rightVec = new THREE.Vector3(-forward.z, 0, forward.x).normalize();
 
-    // Sample 4 wheel ground points so the car never clips under hills or tarmac
-    const flY = this.getHeightAt(pos.x + forward.x * 1.3 - rightVec.x * 0.85, pos.z + forward.z * 1.3 - rightVec.z * 0.85);
-    const frY = this.getHeightAt(pos.x + forward.x * 1.3 + rightVec.x * 0.85, pos.z + forward.z * 1.3 + rightVec.z * 0.85);
-    const rlY = this.getHeightAt(pos.x - forward.x * 1.3 - rightVec.x * 0.85, pos.z - forward.z * 1.3 - rightVec.z * 0.85);
-    const rrY = this.getHeightAt(pos.x - forward.x * 1.3 + rightVec.x * 0.85, pos.z - forward.z * 1.3 + rightVec.z * 0.85);
-    const wheelMaxY = Math.max(pos.y, flY, frY, rlY, rrY);
-    const tarmacOffset = this.asphaltMarkingsGroup.visible ? 0.06 : 0.02;
-    pos.y = wheelMaxY + tarmacOffset;
+    // Sample actual rendered mesh height via downward Raycaster across 4 wheel points + center
+    const sampleGround = (sx: number, sz: number) => {
+      const mathY = this.getHeightAt(sx, sz);
+      this.rayOrigin.set(sx, mathY + 12, sz);
+      this.groundRaycaster.set(this.rayOrigin, this.downVec);
+      const targets: THREE.Object3D[] = this.asphaltMarkingsGroup.visible
+        ? [this.terrainMesh, this.asphaltMarkingsGroup]
+        : [this.terrainMesh];
+      const hits = this.groundRaycaster.intersectObjects(targets, true);
+      return hits.length > 0 ? Math.max(mathY, hits[0].point.y) : mathY;
+    };
+
+    const cY = sampleGround(pos.x, pos.z);
+    const flY = sampleGround(pos.x + forward.x * 1.3 - rightVec.x * 0.85, pos.z + forward.z * 1.3 - rightVec.z * 0.85);
+    const frY = sampleGround(pos.x + forward.x * 1.3 + rightVec.x * 0.85, pos.z + forward.z * 1.3 + rightVec.z * 0.85);
+    const rlY = sampleGround(pos.x - forward.x * 1.3 - rightVec.x * 0.85, pos.z - forward.z * 1.3 - rightVec.z * 0.85);
+    const rrY = sampleGround(pos.x - forward.x * 1.3 + rightVec.x * 0.85, pos.z - forward.z * 1.3 + rightVec.z * 0.85);
+    pos.y = Math.max(cY, flY, frY, rlY, rrY) + 0.04;
 
     this.vehicle.group.position.copy(pos);
     const targetLook = pos.clone().add(forward);
@@ -1985,8 +1998,8 @@ export class TerrainSandboxEngine {
     this.sunLight.target.position.copy(pos);
     this.sunLight.target.updateMatrixWorld();
 
-    // Suspension bounce & tire deformation
-    const bump = Math.sin(now * 0.018) * 0.045 * (Math.abs(this.speed) / 30);
+    // Suspension bounce (always >= 0 so tires never dip below ground)
+    const bump = Math.abs(Math.sin(now * 0.018)) * 0.04 * (Math.abs(this.speed) / 30);
     this.vehicle.chassis.position.y = bump;
     this.vehicle.chassis.rotation.z = this.steerAngle * 0.14;
     this.vehicle.steeringWheel.rotation.z = this.steerAngle * 2.2;

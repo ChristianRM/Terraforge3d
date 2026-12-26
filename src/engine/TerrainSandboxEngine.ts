@@ -544,32 +544,35 @@ export class TerrainSandboxEngine {
       tarmac.lookAt(r2.x, r2.y + 0.1, r2.z);
       tarmac.rotateX(-Math.PI / 2);
       tarmac.receiveShadow = true;
+      tarmac.userData.theta = a;
       this.asphaltMarkingsGroup.add(tarmac);
 
       const p1 = this.getTrackPoint(a, 0);
       const p2 = this.getTrackPoint(nextA, 0);
       const len = p1.distanceTo(p2);
 
-      // Dashed weathered yellow center line
+      // Dashed weathered yellow center line (y + 0.03 above tarmac)
       if (i % 2 === 0) {
         const dash = new THREE.Mesh(new THREE.PlaneGeometry(0.22, len), centerLineMat);
-        dash.position.set((p1.x + p2.x) * 0.5, (p1.y + p2.y) * 0.5 + 0.12, (p1.z + p2.z) * 0.5);
-        dash.lookAt(p2.x, p2.y + 0.12, p2.z);
+        dash.position.set((p1.x + p2.x) * 0.5, (p1.y + p2.y) * 0.5 + 0.13, (p1.z + p2.z) * 0.5);
+        dash.lookAt(p2.x, p2.y + 0.13, p2.z);
         dash.rotateX(-Math.PI / 2);
         dash.receiveShadow = true;
+        dash.userData.theta = a;
         this.asphaltMarkingsGroup.add(dash);
       }
 
-      // Weathered white edge lines on both sides of the asphalt ribbon
+      // Weathered white edge lines on both sides of the asphalt ribbon (y + 0.03 above tarmac)
       for (const side of [-5.2, 5.2]) {
         const e1 = this.getTrackPoint(a, side);
         const e2 = this.getTrackPoint(nextSegA, side);
         const eLen = e1.distanceTo(e2) + 0.25;
         const edge = new THREE.Mesh(new THREE.PlaneGeometry(0.16, eLen), edgeLineMat);
-        edge.position.set((e1.x + e2.x) * 0.5, (e1.y + e2.y) * 0.5 + 0.12, (e1.z + e2.z) * 0.5);
-        edge.lookAt(e2.x, e2.y + 0.12, e2.z);
+        edge.position.set((e1.x + e2.x) * 0.5, (e1.y + e2.y) * 0.5 + 0.13, (e1.z + e2.z) * 0.5);
+        edge.lookAt(e2.x, e2.y + 0.13, e2.z);
         edge.rotateX(-Math.PI / 2);
         edge.receiveShadow = true;
+        edge.userData.theta = a;
         this.asphaltMarkingsGroup.add(edge);
       }
     }
@@ -1463,16 +1466,14 @@ export class TerrainSandboxEngine {
     // 2b. Apply 11 Deconstruct Render Layers
     const L = cfg.layers;
 
-    // Show highway lane markings in Asphalt Highway (or in Asphalt quadrant during Auto-Transition)
+    // Show highway lane markings ONLY on Asphalt Highway (or strictly inside [0.54π, 0.96π] during Auto-Transition)
     this.asphaltMarkingsGroup.visible =
       cfg.biome === 'asphalt' || cfg.autoTransition;
     if (this.asphaltMarkingsGroup.visible) {
       for (const child of this.asphaltMarkingsGroup.children) {
         if (cfg.autoTransition) {
-          const ang =
-            ((Math.atan2(child.position.z, child.position.x) % (Math.PI * 2)) + Math.PI * 2) %
-            (Math.PI * 2);
-          child.visible = ang >= Math.PI * 0.52 && ang < Math.PI * 0.98;
+          const theta = child.userData.theta as number;
+          child.visible = theta >= Math.PI * 0.54 && theta <= Math.PI * 0.96;
         } else {
           child.visible = true;
         }

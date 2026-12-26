@@ -502,47 +502,74 @@ export class TerrainSandboxEngine {
     }
     this.scene.add(this.puddleGroup);
 
-    // Crisp highway lane markings (dashed yellow center + white shoulders) for Asphalt Highway
-    const centerLineMat = new THREE.MeshBasicMaterial({
-      color: 0xfacc15,
+    // Crisp dark asphalt road ribbon + weathered highway lane markings for Asphalt Highway
+    const tarmacMat = new THREE.MeshStandardMaterial({
+      color: 0x1c2028,
+      map: this.terrainAlbedoTex,
+      normalMap: this.terrainNormalTex,
+      normalScale: new THREE.Vector2(0.4, 0.4),
+      roughness: 0.46,
+      metalness: 0.14,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+    });
+    const centerLineMat = new THREE.MeshStandardMaterial({
+      color: 0xc99e2c,
+      roughness: 0.65,
       transparent: true,
-      opacity: 0.9,
+      opacity: 0.58,
       polygonOffset: true,
       polygonOffsetFactor: -2,
     });
-    const edgeLineMat = new THREE.MeshBasicMaterial({
-      color: 0xf1f5f9,
+    const edgeLineMat = new THREE.MeshStandardMaterial({
+      color: 0xcbd5e1,
+      roughness: 0.65,
       transparent: true,
-      opacity: 0.78,
+      opacity: 0.48,
       polygonOffset: true,
       polygonOffsetFactor: -2,
     });
     const segCount = 96;
     for (let i = 0; i < segCount; i++) {
       const a = (i / segCount) * Math.PI * 2;
+      const nextSegA = ((i + 1) / segCount) * Math.PI * 2;
       const nextA = ((i + 0.55) / segCount) * Math.PI * 2;
+
+      // Crisp dark tarmac surface slab
+      const r1 = this.getTrackPoint(a, 0);
+      const r2 = this.getTrackPoint(nextSegA, 0);
+      const rLen = r1.distanceTo(r2) + 0.35;
+      const tarmac = new THREE.Mesh(new THREE.PlaneGeometry(11.6, rLen), tarmacMat);
+      tarmac.position.set((r1.x + r2.x) * 0.5, (r1.y + r2.y) * 0.5 + 0.04, (r1.z + r2.z) * 0.5);
+      tarmac.lookAt(r2.x, r2.y + 0.04, r2.z);
+      tarmac.rotateX(-Math.PI / 2);
+      tarmac.receiveShadow = true;
+      this.asphaltMarkingsGroup.add(tarmac);
+
       const p1 = this.getTrackPoint(a, 0);
       const p2 = this.getTrackPoint(nextA, 0);
       const len = p1.distanceTo(p2);
 
-      // Dashed yellow center line
+      // Dashed weathered yellow center line
       if (i % 2 === 0) {
-        const dash = new THREE.Mesh(new THREE.PlaneGeometry(0.24, len), centerLineMat);
+        const dash = new THREE.Mesh(new THREE.PlaneGeometry(0.22, len), centerLineMat);
         dash.position.set((p1.x + p2.x) * 0.5, (p1.y + p2.y) * 0.5 + 0.06, (p1.z + p2.z) * 0.5);
         dash.lookAt(p2.x, p2.y + 0.06, p2.z);
         dash.rotateX(-Math.PI / 2);
+        dash.receiveShadow = true;
         this.asphaltMarkingsGroup.add(dash);
       }
 
-      // Continuous white edge lines on both sides of the asphalt lane
-      for (const side of [-5.4, 5.4]) {
+      // Weathered white edge lines on both sides of the asphalt ribbon
+      for (const side of [-5.2, 5.2]) {
         const e1 = this.getTrackPoint(a, side);
-        const e2 = this.getTrackPoint(((i + 1) / segCount) * Math.PI * 2, side);
-        const eLen = e1.distanceTo(e2);
-        const edge = new THREE.Mesh(new THREE.PlaneGeometry(0.18, eLen), edgeLineMat);
+        const e2 = this.getTrackPoint(nextSegA, side);
+        const eLen = e1.distanceTo(e2) + 0.2;
+        const edge = new THREE.Mesh(new THREE.PlaneGeometry(0.16, eLen), edgeLineMat);
         edge.position.set((e1.x + e2.x) * 0.5, (e1.y + e2.y) * 0.5 + 0.06, (e1.z + e2.z) * 0.5);
         edge.lookAt(e2.x, e2.y + 0.06, e2.z);
         edge.rotateX(-Math.PI / 2);
+        edge.receiveShadow = true;
         this.asphaltMarkingsGroup.add(edge);
       }
     }

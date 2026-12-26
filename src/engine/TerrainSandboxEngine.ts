@@ -1581,16 +1581,56 @@ export class TerrainSandboxEngine {
     // 1. Procedural Noise & In-Place Biome Terrain Painting (never teleports the car)
     this.paintTerrainColors(cfg);
 
-    // 2. Normal Mapping (immediate relief jump vs flat)
+    // 2. Normal Mapping (terrain + asphalt + PBR trees + rocks)
+    const normScale = L.normalMapping ? 1.15 : 0;
     this.terrainMat.normalMap = L.normalMapping ? this.terrainNormalTex : null;
-    this.terrainMat.normalScale.set(L.normalMapping ? 1.15 : 0, L.normalMapping ? 1.15 : 0);
+    this.terrainMat.normalScale.set(normScale, normScale);
     this.terrainMat.needsUpdate = true;
 
-    // 3. Roughness Map (high-contrast wet/glossy reflections vs flat matte)
+    if (this.tarmacMat) {
+      this.tarmacMat.normalMap = L.normalMapping ? this.terrainNormalTex : null;
+      this.tarmacMat.normalScale.set(L.normalMapping ? 0.5 : 0, L.normalMapping ? 0.5 : 0);
+      this.tarmacMat.needsUpdate = true;
+    }
+
+    this.pbrTreesGroup.traverse((obj) => {
+      if ((obj as THREE.Mesh).isMesh) {
+        const m = (obj as THREE.Mesh).material as THREE.MeshStandardMaterial;
+        if (m.normalMap) {
+          m.normalScale.set(L.normalMapping ? 0.9 : 0, L.normalMapping ? 0.9 : 0);
+        }
+      }
+    });
+
+    this.propsGroup.traverse((obj) => {
+      if ((obj as THREE.Mesh).isMesh) {
+        const orig = obj.userData.originalMaterial as THREE.MeshStandardMaterial | undefined;
+        if (orig?.normalMap) {
+          orig.normalScale.set(L.normalMapping ? 1.4 : 0, L.normalMapping ? 1.4 : 0);
+        }
+      }
+    });
+
+    // 3. Roughness Map (high-contrast wet/glossy reflections vs flat matte across terrain, asphalt & car)
     const wetness = cfg.weather.rainIntensity / 100;
     this.terrainMat.roughnessMap = L.roughnessMap ? this.terrainRoughTex : null;
     this.terrainMat.roughness = L.roughnessMap ? Math.max(0.18, 0.85 - wetness * 0.6) : 0.65;
+    if (this.tarmacMat) {
+      this.tarmacMat.roughness = L.roughnessMap ? Math.max(0.16, 0.42 - wetness * 0.24) : 0.72;
+    }
     this.scene.environmentIntensity = L.roughnessMap ? 1.15 : 0.05;
+
+    if (cfg.renderStyle === 'pbr') {
+      this.vehicle.group.traverse((obj) => {
+        if (!(obj as THREE.Mesh).isMesh || obj.userData.isHelper) return;
+        const m = (obj as THREE.Mesh).material as THREE.MeshPhysicalMaterial;
+        if (m && m.isMeshPhysicalMaterial) {
+          m.clearcoat = L.roughnessMap ? 1.0 : 0.0;
+          m.envMapIntensity = L.roughnessMap ? 1.45 : 0.1;
+          m.needsUpdate = true;
+        }
+      });
+    }
 
     // 4. Ambient Occlusion (deep crease & contact shadow contrast)
     this.hemiLight.intensity = L.ambientOcclusion ? 0.72 : 1.45;

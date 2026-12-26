@@ -504,12 +504,12 @@ export class TerrainSandboxEngine {
 
     // Crisp dark asphalt road ribbon + weathered highway lane markings for Asphalt Highway
     const tarmacMat = new THREE.MeshStandardMaterial({
-      color: 0x1c2028,
+      color: 0x111419,
       map: this.terrainAlbedoTex,
       normalMap: this.terrainNormalTex,
       normalScale: new THREE.Vector2(0.4, 0.4),
-      roughness: 0.46,
-      metalness: 0.14,
+      roughness: 0.38,
+      metalness: 0.16,
       polygonOffset: true,
       polygonOffsetFactor: -1,
     });
@@ -1390,7 +1390,7 @@ export class TerrainSandboxEngine {
       if (b === 'mud') {
         c.setHex(onRoad ? 0x4b382a : 0x2f4528);
       } else if (b === 'asphalt') {
-        c.setHex(onRoad ? 0x15181e : 0x2b3a22);
+        c.setHex(onRoad ? 0x111419 : 0x1e2e18);
       } else if (b === 'desert') {
         c.setHex(onRoad ? 0xb47b44 : 0xd49b57);
       } else {
@@ -1472,7 +1472,7 @@ export class TerrainSandboxEngine {
           const ang =
             ((Math.atan2(child.position.z, child.position.x) % (Math.PI * 2)) + Math.PI * 2) %
             (Math.PI * 2);
-          child.visible = ang >= Math.PI * 0.5 && ang < Math.PI;
+          child.visible = ang >= Math.PI * 0.52 && ang < Math.PI * 0.98;
         } else {
           child.visible = true;
         }

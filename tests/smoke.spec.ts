@@ -54,8 +54,13 @@ test.describe('TerraForge 3D Mobile Smoke & Visual Regression', () => {
     const layersAfter = await page.evaluate(() => window.__TERRAFORGE_STATE__?.layers);
     expect(layersAfter?.normalMapping).toBe(false);
 
-    // 4. Biomes tab -> Desert Dunes (capture desert rocks) & Snowy Pass
+    // 4. Biomes tab -> Asphalt, Desert Dunes & Snowy Pass
     await page.getByTestId('mobile-tab-biomes').click();
+    await page.getByTestId('biome-asphalt').click();
+    await page.waitForTimeout(450);
+    await expect(page.getByTestId('hud-terrain-badge')).toContainText('ASPHALT HIGHWAY');
+    await page.screenshot({ path: path.join(SCREENS_DIR, 'asphalt.png') });
+
     await page.getByTestId('biome-desert').click();
     await page.waitForTimeout(450);
     await expect(page.getByTestId('hud-terrain-badge')).toContainText('DESERT DUNES');
